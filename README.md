@@ -18,11 +18,11 @@ Listen is a browser app for making cinematic sound effects fast, without digging
 - Every sound is made of **1–4 layers** that play together. Every layer has the **same sections with the same controls**, so a sound can always be understood and rebuilt:
   - **Source**: the raw material, either Sine, Triangle, Saw, Square, **Noise** (bright, medium, dark) or **Notes**. Notes come with an instrument (E-piano, Bell, Pluck, Organ, Pad, Chip), a play mode (single note, chord, arpeggio, random notes) and a mood (Major, Minor, Pentatonic, Dreamy, Mysterious, Dark, Power).
   - **Pitch**: start pitch → end pitch with a curve (for Notes: root note and glide, plus your own notes, see below)
-  - **Volume**: **Level** and **Length** sit directly under every layer head and are always reachable; start time, fade in and fade out are in the collapsible Volume section
+  - **Volume** (first section): level, length, start time, fade in, fade out. Fade out at 0 % keeps a constant level until the end, like a tone generator
   - **Brightness**: low-, high- or band-pass filter, start → end with a curve, resonance
   - **Movement**: vibrato, pulse, pan start → pan end, stereo width
   - **Character**: drive and bit depth
-- Source and Pitch are open by default; the other sections are collapsed and show a one-line summary.
+- Volume, Source and Pitch are open by default; the other sections are collapsed and show a one-line summary.
 - **Controls**: choices (Source, Noise color, Instrument, Play, Mood, Filter …) are buttons. Numbers are round knobs: tap one, then swipe the **vertical jog wheel** next to them up or down. A dot on the wheel marks the default value, and a short note explains what the setting does. Double-tap a knob to reset it.
 - **Mix**: the wave of the whole sound with a playhead. Tap or drag on it to set the position. ▶/❚❚ plays and pauses, ■ stops and returns to the start. 📌 pins the mix at the top while you scroll.
 - **Layer waves**: every layer shows its own wave with a playhead while playing. Tap the wave to switch between *layer only* (its own length) and *in the mix* (its position within the whole sound).

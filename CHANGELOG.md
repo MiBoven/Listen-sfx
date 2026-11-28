@@ -1,5 +1,10 @@
 # Changelog
 
+### 0.3.1 — 2026-11-28 — Volume section first
+- Level and Length moved back into the Volume section, which is now the first section of every layer and open by default
+- Volume summary shows level, length, start time and fade
+- Fade out explains that 0 % keeps a constant level, like a tone generator
+
 ### 0.3.0 — 2026-11-26 — Workshop controls, notes & playback
 - Choices are now buttons; numbers use round knobs with a vertical jog wheel beside them (also in Magic Transform)
 - Level and Length are always visible under each layer head; the other volume settings stay collapsible

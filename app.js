@@ -5,7 +5,7 @@
    export. Everything runs client-side; no network requests.
    ===================================================================== */
 
-const APP_VERSION = '0.3.0';
+const APP_VERSION = '0.3.1';
 const SR = 48000;
 const $ = (id) => document.getElementById(id);
 
@@ -554,8 +554,17 @@ function layerDefaults(type = T_SINE) {
     drive: 0, crush: 16 };
 }
 
+// Level and Length (first in the Volume section)
+const QUICK_DEFS = [
+  { k: 'level', n: 'Level', min: 0, max: 100, d: 80, u: '%', tip: 'Loudness of this layer compared to the others' },
+  { k: 'dur', n: 'Length', min: 0.03, max: 16, d: 1, u: 's', tip: 'How long this layer lasts' }];
 // Section definitions. Source and Pitch adapt to the source type; the rest is identical for every layer.
 const SECTIONS = [
+  { id: 'volume', name: 'Volume', open: true, defs: () => [
+    ...QUICK_DEFS,
+    { k: 'delay', n: 'Start at', min: 0, max: 10, d: 0, u: 's', tip: 'When this layer starts — e.g. a boom after a whoosh' },
+    { k: 'attack', n: 'Fade in', min: 0, max: 10, d: 0.005, u: 's', tip: 'Short = hard hit · long = swelling, creeping in' },
+    { k: 'decay', n: 'Fade out', min: 0, max: 100, d: 50, u: '%', tip: '0 = constant level until the end, like a tone generator · high = dies away quickly, like a hit or pluck' }] },
   { id: 'source', name: 'Source', open: true, defs: (L) => {
     const d = [{ k: 'type', n: 'Source', opts: SRC_TYPES, d: 0, tip: 'The raw material. Sine = pure, round · Triangle = soft · Saw = bright, buzzy · Square = hollow, retro · Noise = air, blasts, wind · Notes = instruments and melodies' }];
     if (L.type === T_NOISE) d.push({ k: 'color', n: 'Noise color', opts: ['Bright', 'Medium', 'Dark'], d: 1, tip: 'Bright = hiss, sizzle · Medium = wind, surf · Dark = rumble, thunder' });
@@ -576,10 +585,6 @@ const SECTIONS = [
       { k: 'f1', n: 'End pitch', min: 20, max: 8000, log: true, d: 440, u: 'Hz', tip: 'Pitch at the end. Lower than start = falling (laser, power down) · higher = rising (riser, power up)' },
       { k: 'pcurve', n: 'Pitch curve', min: -100, max: 100, d: 0, tip: 'Negative = changes fast at first (punchy drops) · positive = slow start, fast finish (risers)' }];
   } },
-  { id: 'volume', name: 'Volume', open: false, defs: () => [
-    { k: 'delay', n: 'Start at', min: 0, max: 10, d: 0, u: 's', tip: 'When this layer starts — e.g. a boom after a whoosh' },
-    { k: 'attack', n: 'Fade in', min: 0, max: 10, d: 0.005, u: 's', tip: 'Short = hard hit · long = swelling, creeping in' },
-    { k: 'decay', n: 'Fade out', min: 0, max: 100, d: 50, u: '%', tip: '0 = stays loud until the end · high = dies away quickly, like a hit or pluck' }] },
   { id: 'bright', name: 'Brightness', open: false, defs: () => [
     { k: 'ftype', n: 'Filter', opts: ['Low-pass', 'High-pass', 'Band-pass'], d: 0, tip: 'Low-pass = removes highs (muffled) · High-pass = removes lows (thin) · Band-pass = keeps a narrow band (whistling wind, radio)' },
     { k: 'b0', n: 'Start', min: 30, max: 18000, log: true, d: 16000, u: 'Hz', tip: 'Filter frequency at the beginning. Low = dark, far away · high = bright, close' },
@@ -599,10 +604,6 @@ const SECTIONS = [
     { k: 'crush', n: 'Bits', min: 2, max: 16, d: 16, int: true, tip: '16 = clean · lower = crunchy retro console sound' }] },
 ];
 
-// Always visible under each layer head
-const QUICK_DEFS = [
-  { k: 'level', n: 'Level', min: 0, max: 100, d: 80, u: '%', tip: 'Loudness of this layer compared to the others' },
-  { k: 'dur', n: 'Length', min: 0.03, max: 16, d: 1, u: 's', tip: 'How long this layer lasts' }];
 const shapeU = (u, curve) => Math.pow(u, Math.pow(2, curve / 40));
 
 /* ---------- Instruments for the "Notes" source ---------- */
@@ -2247,7 +2248,7 @@ function layerCard(L, li) {
     <div class="title"><b>Layer ${li + 1} ${open ? '▾' : '▸'}</b><small></small></div>
     <button data-a="solo" title="Play only this layer">▶</button><button data-a="dup" title="Duplicate layer">⧉</button><button data-a="del" title="Remove layer">✕</button></div>
     <div class="layer-wave" title="Tap to switch view"><canvas></canvas><div class="layer-ph" hidden></div><small></small></div>
-    <div class="layer-quick"></div>`;
+`;
   el.querySelector('.title small').textContent = layerSummary(L);
   el.querySelector('input').addEventListener('change', (e) => { wsPush(); L.on = e.target.checked; renderWorkshop(); autoPlay(); });
   el.querySelector('.title').addEventListener('click', () => { open ? ws.openLayers.delete(L.id) : ws.openLayers.add(L.id); renderWorkshop(); });
@@ -2259,8 +2260,6 @@ function layerCard(L, li) {
     if (a === 'del') { if (layers.length <= 1) return showStatus('A sound needs at least one layer'); wsPush(); layers.splice(li, 1); }
     stopPlayback(); renderWorkshop(); autoPlay();
   }));
-  // Level and Length are always reachable
-  ws.dials.push(makeLayerDials(el.querySelector('.layer-quick'), QUICK_DEFS, L, li, el, null, true));
   if (!open) return el;
   const body = document.createElement('div'); body.className = 'layer-body';
   SECTIONS.forEach((sec) => {
@@ -2305,7 +2304,7 @@ function secSummary(id, L) {
   switch (id) {
     case 'source': return L.type === T_NOTES || L.type === T_NOISE ? layerSummary(L) : SRC_TYPES[L.type];
     case 'pitch': return L.type === T_NOISE ? '—' : L.type === T_NOTES ? (L.notes && L.notes.length ? L.notes.map(midiName).join(' ') : f('note', 'note')) + (L.glide ? ' · glide ' + f('glide', 'st') : '') : f('f0', 'Hz') + ' → ' + f('f1', 'Hz') + ' Hz';
-    case 'volume': return (L.delay ? 'at ' + f('delay', 's') + ' · ' : '') + 'in ' + f('attack', 's') + ' · fade ' + L.decay + '%';
+    case 'volume': return L.level + '% · ' + f('dur', 's') + (L.delay ? ' · at ' + f('delay', 's') : '') + (L.decay ? ' · fade ' + L.decay + '%' : ' · no fade');
     case 'bright': return L.ftype === 0 && L.b0 >= 17000 && L.b1 >= 17000 ? 'open' : ['LP', 'HP', 'BP'][L.ftype] + ' ' + f('b0', 'Hz') + ' → ' + f('b1', 'Hz');
     case 'move': return [L.vib ? 'vibrato' : '', L.pulse ? 'pulse' : '', L.pan0 !== L.pan1 ? 'moves' : '', L.width ? 'wide' : ''].filter(Boolean).join(' · ') || 'still';
     case 'char': return [L.drive ? 'drive ' + L.drive + '%' : '', L.crush < 16 ? L.crush + ' bit' : ''].filter(Boolean).join(' · ') || 'clean';
