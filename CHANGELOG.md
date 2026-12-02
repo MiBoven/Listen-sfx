@@ -1,5 +1,15 @@
 # Changelog
 
+### 0.4.0 — 2026-11-29 — Multiple tracks
+- Up to 8 tracks with colored, numbered heads (switchable in Settings); older projects open with everything on Track 1
+- Active track: new clips land on the track you tapped last
+- Mute and Solo per track; Solo is exclusive for quick A/B comparisons, hold S to add more tracks; changes apply while playing
+- Track settings (tap the active track again): name, volume, pan, move up/down, duplicate with all clips, delete
+- Drag a selected clip up or down to move it to another track; snapping works across tracks
+- Timeline height adjustable with a grip (default up to 4 visible tracks, saved per project)
+- Export of the active track; "Everything" and "Selection" leave out muted and not-soloed tracks
+- Projects are also saved immediately when the app is closed or sent to the background
+
 ### 0.3.1 — 2026-11-28 — Volume section first
 - Level and Length moved back into the Volume section, which is now the first section of every layer and open by default
 - Volume summary shows level, length, start time and fade

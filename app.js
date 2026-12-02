@@ -5,7 +5,7 @@
    export. Everything runs client-side; no network requests.
    ===================================================================== */
 
-const APP_VERSION = '0.3.1';
+const APP_VERSION = '0.4.0';
 const SR = 48000;
 const $ = (id) => document.getElementById(id);
 
@@ -1340,7 +1340,7 @@ class Dials {
 /* =====================================================================
    Settings, storage
    ===================================================================== */
-const settings = Object.assign({ wsAuto: 'off', undo: 20, pickMin: 5, autoPreview: true, micNs: false, forcePick: false, exFormat: 'mp3-192', exNorm: true, exChannels: '2' },
+const settings = Object.assign({ trackColors: true, wsAuto: 'off', undo: 20, pickMin: 5, autoPreview: true, micNs: false, forcePick: false, exFormat: 'mp3-192', exNorm: true, exChannels: '2' },
   JSON.parse(localStorage.getItem('listen-settings') || '{}'));
 const saveSettings = () => localStorage.setItem('listen-settings', JSON.stringify(settings));
 let ownRecipes = JSON.parse(localStorage.getItem('listen-recipes') || '[]');
@@ -1468,7 +1468,7 @@ async function storeAsset(blob, name, buf) {
 function newProjectObj() {
   const d = new Date(), p = (n) => String(n).padStart(2, '0');
   return { id: uid(), name: `Project ${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`,
-    created: Date.now(), updated: Date.now(), clips: [], playhead: 0, zoom: 80 };
+    created: Date.now(), updated: Date.now(), clips: [], playhead: 0, zoom: 80, tracks: [], activeTrack: null, tlHeight: null };
 }
 let saveTimer = null;
 function scheduleSave() {
@@ -1477,7 +1477,7 @@ function scheduleSave() {
   saveTimer = setTimeout(saveNow, 500);
 }
 async function saveNow() {
-  clearTimeout(saveTimer);
+  clearTimeout(saveTimer); saveTimer = null;
   if (!project) return;
   project.updated = Date.now();
   try { await idb('projects', 'readwrite', (s) => s.put(project)); $('saveState').textContent = 'Saved'; }
@@ -1486,6 +1486,10 @@ async function saveNow() {
 async function openProject(p) {
   stopPlayback();
   project = p; project.clips.forEach((c) => { c.chain ||= []; c.trim ||= { a: 0, b: null }; });
+  // projects from before v0.4.0 have one implicit track
+  if (!project.tracks || !project.tracks.length) project.tracks = [{ id: uid(), name: 'Track 1', mute: false, solo: false, vol: 100, pan: 0, color: 0 }];
+  project.clips.forEach((c) => { if (!project.tracks.some((t) => t.id === c.trackId)) c.trackId = project.tracks[0].id; });
+  if (!project.tracks.some((t) => t.id === project.activeTrack)) project.activeTrack = project.tracks[0].id;
   selectedId = null; selection = null; undoStack = []; redoStack = [];
   rendered.clear(); assetBuffers.clear(); assetMeta.clear();
   localStorage.setItem('listen-project', p.id);
@@ -1511,7 +1515,7 @@ async function duplicateProject(id) {
 }
 
 /* ---------- Undo / redo ---------- */
-function snapshot() { return JSON.stringify({ name: project.name, clips: project.clips }); }
+function snapshot() { return JSON.stringify({ name: project.name, clips: project.clips, tracks: project.tracks, activeTrack: project.activeTrack }); }
 function pushHistory() {
   undoStack.push(snapshot());
   while (undoStack.length > settings.undo) undoStack.shift();
@@ -1520,6 +1524,7 @@ function pushHistory() {
 }
 function restore(snap) {
   const s = JSON.parse(snap); project.name = s.name; project.clips = s.clips;
+  if (s.tracks) { project.tracks = s.tracks; project.activeTrack = s.activeTrack; }
   if (selectedId && !getClip(selectedId)) selectedId = null;
   refreshAll(); renderAll(); scheduleSave();
 }
@@ -1558,13 +1563,17 @@ function playBuf(b, opts = {}) {
   src.onended = () => { if (player && player.src === src) { const p = player; player = null; $('playBtn').textContent = '▶'; drawPlayhead(); p.onEnd && p.onEnd(false); } };
   if (opts.offset != null) { $('playBtn').textContent = '❚❚'; requestAnimationFrame(tick); }
 }
-function mixRange(a, e) {
+// Mix a time range. Respects mute/solo, track volume and pan; onlyTrack mixes just that track.
+function mixRange(a, e, onlyTrack) {
   const n = Math.max(1, Math.round((e - a) * SR)), out = newBuf(n);
   for (const c of project.clips) {
+    const t = getTrack(c.trackId);
+    if (onlyTrack ? t.id !== onlyTrack : !audible(t)) continue;
     const b = clipBuf(c); if (!b) continue;
+    const v = Math.pow((t.vol ?? 100) / 100, 2), [pl, pr] = panGains((t.pan || 0) / 100), gl = v * pl * Math.SQRT2, gr = v * pr * Math.SQRT2;
     const off = Math.round((c.start - a) * SR), len = bufLen(b);
     const i0 = Math.max(0, -off), i1 = Math.min(len, n - off);
-    for (let i = i0; i < i1; i++) { out.L[off + i] += b.L[i]; out.R[off + i] += b.R[i]; }
+    for (let i = i0; i < i1; i++) { out.L[off + i] += b.L[i] * gl; out.R[off + i] += b.R[i] * gr; }
   }
   return out;
 }
@@ -1593,38 +1602,101 @@ function tick() {
 }
 
 /* =====================================================================
-   Timeline
+   Timeline with up to 8 tracks
    ===================================================================== */
-const tl = $('timeline'), tlInner = $('tlInner'), tlTrack = $('tlTrack'), tlRuler = $('tlRuler');
+const tl = $('timeline'), tlInner = $('tlInner'), tlLanes = $('tlLanes'), tlRuler = $('tlRuler'), tlHeads = $('tlHeads'), tlBody = $('tlBody');
+const LANE_H = 56, MAX_TRACKS = 8;
+const TRACK_COLORS = ['#4f8cff', '#ff9f43', '#3ecf8e', '#ff6b9d', '#a78bfa', '#ffd43b', '#22d3ee', '#ff6b6b'];
 const pps = () => project.zoom; // pixels per second
 const fmtTime = (s) => { s = Math.max(0, s); const m = Math.floor(s / 60); return m + ':' + (s - m * 60).toFixed(2).padStart(5, '0'); };
+const getTrack = (id) => project.tracks.find((t) => t.id === id) || project.tracks[0];
+const trackIndex = (id) => Math.max(0, project.tracks.findIndex((t) => t.id === id));
+function trackColor(t) { return settings.trackColors ? TRACK_COLORS[t.color % TRACK_COLORS.length] : cssVar('--accent'); }
+function newTrack(n) {
+  const used = new Set(project.tracks.map((t) => t.color));
+  let color = 0; while (used.has(color) && color < TRACK_COLORS.length) color++;
+  return { id: uid(), name: 'Track ' + n, mute: false, solo: false, vol: 100, pan: 0, color: color % TRACK_COLORS.length };
+}
+function audible(t) { const anySolo = project.tracks.some((x) => x.solo); return !t.mute && (!anySolo || t.solo); }
 
 function cssVar(n) { return getComputedStyle(document.documentElement).getPropertyValue(n).trim(); }
+function bodyHeight() {
+  const full = project.tracks.length * LANE_H;
+  const h = project.tlHeight || Math.min(4, project.tracks.length) * LANE_H;
+  return clamp(h, LANE_H, Math.max(LANE_H, full));
+}
 function drawTimeline() {
   if (!project) return;
-  const W = tl.clientWidth, total = Math.max(projectEnd() + 4, W / pps());
+  const W = tl.clientWidth, total = Math.max(projectEnd() + 4, W / pps()), nT = project.tracks.length;
   tlInner.style.width = Math.ceil(total * pps()) + 'px';
+  tlInner.style.height = nT * LANE_H + 'px';
+  tlBody.style.height = bodyHeight() + 'px';
+  // lanes
+  while (tlLanes.children.length < nT) { const l = document.createElement('div'); l.className = 'tl-lane'; tlLanes.appendChild(l); bindLane(l); }
+  while (tlLanes.children.length > nT) tlLanes.lastChild.remove();
+  [...tlLanes.children].forEach((l, i) => {
+    const t = project.tracks[i]; l.dataset.track = t.id; l.style.top = i * LANE_H + 'px';
+    l.classList.toggle('active', t.id === project.activeTrack); l.classList.toggle('muted', !audible(t));
+    l.style.setProperty('--tc', trackColor(t));
+  });
+  drawHeads();
   // clips
-  const existing = new Map([...tlTrack.children].map((el) => [el.dataset.id, el]));
+  const existing = new Map([...tlLanes.querySelectorAll('.tl-clip')].map((el) => [el.dataset.id, el]));
   for (const c of project.clips) {
     let el = existing.get(c.id); existing.delete(c.id);
-    if (!el) { el = document.createElement('div'); el.className = 'tl-clip'; el.dataset.id = c.id; el.innerHTML = '<canvas></canvas><span class="name"></span>'; bindClip(el); tlTrack.appendChild(el); }
-    const w = Math.max(4, clipDur(c) * pps());
+    if (!el) { el = document.createElement('div'); el.className = 'tl-clip'; el.dataset.id = c.id; el.innerHTML = '<canvas></canvas><span class="name"></span>'; bindClip(el); }
+    const lane = tlLanes.children[trackIndex(c.trackId)];
+    if (el.parentNode !== lane) lane.appendChild(el);
+    const w = Math.max(4, clipDur(c) * pps()), col = trackColor(getTrack(c.trackId));
     el.style.left = c.start * pps() + 'px'; el.style.width = w + 'px';
     el.classList.toggle('selected', c.id === selectedId);
     el.classList.toggle('pending', !rendered.has(c.id) || rendered.get(c.id).key !== fullKey(c));
     el.querySelector('.name').textContent = c.name;
-    const key = (rendered.get(c.id)?.key || '') + w + JSON.stringify(c.trim) + document.documentElement.dataset.theme;
-    if (el._key !== key) { el._key = key; drawWave(el.querySelector('canvas'), clipBuf(c), Math.min(w, 4096), 80); }
+    const key = (rendered.get(c.id)?.key || '') + w + JSON.stringify(c.trim) + document.documentElement.dataset.theme + col;
+    if (el._key !== key) { el._key = key; drawWave(el.querySelector('canvas'), clipBuf(c), Math.min(w, 4096), 64, col); }
   }
   existing.forEach((el) => el.remove());
+  $('addTrackBtn').disabled = nT >= MAX_TRACKS;
   drawRuler(); drawSelection(); drawPlayhead(); updateClipBar();
 }
-function drawWave(cv, b, w, h) {
+function drawHeads() {
+  tlHeads.innerHTML = '';
+  tlHeads.style.height = project.tracks.length * LANE_H + 'px';
+  project.tracks.forEach((t, i) => {
+    const h = document.createElement('div');
+    h.className = 'tl-head' + (t.id === project.activeTrack ? ' active' : '') + (audible(t) ? '' : ' muted');
+    h.style.setProperty('--tc', trackColor(t));
+    h.innerHTML = `<div class="th-name"></div><div class="th-btns"><button class="th-m${t.mute ? ' on' : ''}" title="Mute">M</button><button class="th-s${t.solo ? ' on' : ''}" title="Solo · hold to add to solo">S</button></div>`;
+    h.querySelector('.th-name').textContent = (settings.trackColors ? (i + 1) + ' ' : '') + t.name;
+    h.title = t.name + ' — tap to make active, tap again for settings';
+    h.addEventListener('click', (e) => {
+      if (e.target.closest('button')) return;
+      if (project.activeTrack === t.id) openTrackSettings(t.id);
+      else { project.activeTrack = t.id; scheduleSave(); drawTimeline(); }
+    });
+    h.querySelector('.th-m').addEventListener('click', () => { t.mute = !t.mute; scheduleSave(); drawTimeline(); restartIfPlaying(); });
+    const sb = h.querySelector('.th-s'); let held = false, timer = null;
+    sb.addEventListener('pointerdown', () => { held = false; timer = setTimeout(() => { held = true; t.solo = !t.solo; scheduleSave(); drawTimeline(); restartIfPlaying(); showStatus(t.solo ? t.name + ' added to solo' : t.name + ' removed from solo'); }, 500); });
+    ['pointerup', 'pointerleave', 'pointercancel'].forEach((ev) => sb.addEventListener(ev, () => clearTimeout(timer)));
+    sb.addEventListener('click', () => {
+      if (held) return;
+      const only = t.solo && project.tracks.filter((x) => x.solo).length === 1;
+      project.tracks.forEach((x) => (x.solo = false));
+      t.solo = !only; scheduleSave(); drawTimeline(); restartIfPlaying();
+    });
+    sb.addEventListener('contextmenu', (e) => e.preventDefault());
+    tlHeads.appendChild(h);
+  });
+}
+// Mute/solo changes take effect immediately while playing
+function restartIfPlaying() {
+  if (player && player.offset != null) { const pos = currentPos(); stopPlayback(); project.playhead = pos; playTimeline(); }
+}
+function drawWave(cv, b, w, h, color) {
   w = Math.max(1, Math.round(w)); cv.width = w; cv.height = h;
   const g = cv.getContext('2d'); g.clearRect(0, 0, w, h);
   if (!b) return;
-  g.fillStyle = cssVar('--wave');
+  g.fillStyle = color || cssVar('--wave');
   const n = bufLen(b), step = n / w, mid = h / 2 + 5, amp = (h - 14) / 2;
   for (let x = 0; x < w; x++) {
     let mx = 0; const s = Math.floor(x * step), e = Math.min(n, Math.floor((x + 1) * step) + 1);
@@ -1636,7 +1708,7 @@ function drawWave(cv, b, w, h) {
 }
 function drawRuler() {
   const W = tl.clientWidth, dpr = window.devicePixelRatio || 1, x0 = tl.scrollLeft;
-  tlRuler.style.left = x0 + 'px'; tlRuler.style.width = W + 'px';
+  tlRuler.style.width = W + 'px';
   tlRuler.width = Math.round(W * dpr); tlRuler.height = Math.round(24 * dpr);
   const g = tlRuler.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, 24);
   g.fillStyle = cssVar('--surface'); g.fillRect(0, 0, W, 24);
@@ -1649,20 +1721,24 @@ function drawRuler() {
     g.fillRect(Math.round(x), isMaj ? 12 : 18, 1, isMaj ? 12 : 6);
     if (isMaj) g.fillText(major < 1 ? t.toFixed(2).replace(/0$/, '') + 's' : fmtTime(t).replace(/\.00$/, ''), x + 3, 10);
   }
+  // selection and playhead on the ruler too
+  if (selection) { g.fillStyle = cssVar('--accent-soft'); g.fillRect(selection.a * pps() - x0, 0, (selection.b - selection.a) * pps(), 24); }
 }
 function drawSelection() {
   const el = $('tlSelection');
-  if (!selection) { el.hidden = true; $('selInfo').hidden = true; return; }
+  if (!selection) { el.hidden = true; $('selInfo').hidden = true; drawRuler(); return; }
   el.hidden = false; el.style.left = selection.a * pps() + 'px'; el.style.width = (selection.b - selection.a) * pps() + 'px';
   $('selInfo').hidden = false;
   $('selText').textContent = `Selection ${fmtTime(selection.a)} – ${fmtTime(selection.b)} (${(selection.b - selection.a).toFixed(2)} s)`;
+  drawRuler();
 }
 function drawPlayhead(pos) {
   const t = pos ?? project.playhead;
   $('tlPlayhead').style.left = t * pps() + 'px';
+  $('rulerPlayhead').style.left = t * pps() - tl.scrollLeft + 'px';
   $('timeDisplay').textContent = fmtTime(t);
 }
-tl.addEventListener('scroll', drawRuler);
+tl.addEventListener('scroll', () => { drawRuler(); drawPlayhead(player && player.offset != null ? currentPos() : null); });
 window.addEventListener('resize', () => { drawTimeline(); redrawDials(); });
 
 /* ---------- Ruler: tap = playhead, drag = selection ---------- */
@@ -1675,40 +1751,64 @@ window.addEventListener('resize', () => { drawTimeline(); redrawDials(); });
     if (Math.abs(e.clientX - down.x) > 6) down.moved = true;
     if (down.moved) { const t = tAt(e); selection = { a: Math.min(down.t, t), b: Math.max(down.t, t) }; drawSelection(); }
   });
-  tlRuler.addEventListener('pointerup', (e) => {
+  tlRuler.addEventListener('pointerup', () => {
     if (!down) return;
     if (!down.moved) { stopPlayback(); project.playhead = down.t; selection = null; drawSelection(); drawPlayhead(); }
     else if (selection && selection.b - selection.a < 0.02) { selection = null; drawSelection(); }
     else { stopPlayback(); project.playhead = selection.a; drawPlayhead(); }
     down = null; updateClipBar();
   });
-  tlTrack.addEventListener('click', (e) => {
-    if (e.target !== tlTrack) return;
+})();
+// Tap an empty spot in a lane: playhead there, that track becomes active
+function bindLane(l) {
+  l.addEventListener('click', (e) => {
+    if (e.target !== l) return;
     stopPlayback();
     project.playhead = clamp((e.clientX - tl.getBoundingClientRect().left + tl.scrollLeft) / pps(), 0, 36000);
-    selectClip(null); drawPlayhead();
+    if (l.dataset.track) project.activeTrack = l.dataset.track;
+    selectedId = null; drawTimeline(); renderTransform();
   });
+}
+
+/* ---------- Timeline height grip ---------- */
+(() => {
+  const grip = $('tlGrip'); let d = null;
+  grip.addEventListener('pointerdown', (e) => { d = { y: e.clientY, h: bodyHeight() }; grip.setPointerCapture(e.pointerId); });
+  grip.addEventListener('pointermove', (e) => {
+    if (!d) return;
+    project.tlHeight = clamp(d.h + e.clientY - d.y, LANE_H, Math.max(LANE_H, project.tracks.length * LANE_H));
+    tlBody.style.height = project.tlHeight + 'px';
+  });
+  const end = () => { if (d) { d = null; scheduleSave(); } };
+  grip.addEventListener('pointerup', end); grip.addEventListener('pointercancel', end);
 })();
 
-/* ---------- Clips: tap to select, drag selected clip to move ---------- */
+/* ---------- Clips: tap to select, drag selected clip to move (also to another track) ---------- */
 function bindClip(el) {
   let drag = null;
   el.addEventListener('pointerdown', (e) => {
     const c = getClip(el.dataset.id); if (!c || c.id !== selectedId) return;
-    drag = { x: e.clientX, start: c.start, moved: false, snap: snapshot() };
+    drag = { x: e.clientX, start: c.start, track: c.trackId, moved: false, snap: snapshot() };
     el.setPointerCapture(e.pointerId);
   });
   el.addEventListener('pointermove', (e) => {
     if (!drag) return;
     const c = getClip(el.dataset.id), dx = e.clientX - drag.x;
-    if (!drag.moved && Math.abs(dx) < 5) return;
+    const li = clamp(Math.floor((e.clientY - tlInner.getBoundingClientRect().top) / LANE_H), 0, project.tracks.length - 1);
+    const tId = project.tracks[li].id;
+    if (!drag.moved && Math.abs(dx) < 5 && tId === drag.track) return;
     drag.moved = true;
     let s = Math.max(0, drag.start + dx / pps());
-    // snap to 0, playhead and other clips' edges
+    // snap to 0, playhead and edges of clips on any track
     const pts = [0, project.playhead]; project.clips.forEach((o) => { if (o !== c) pts.push(o.start, o.start + clipDur(o)); });
     const d = clipDur(c), tol = 8 / pps();
     for (const pt of pts) { if (Math.abs(s - pt) < tol) { s = pt; break; } if (Math.abs(s + d - pt) < tol) { s = pt - d; break; } }
     c.start = Math.max(0, s); el.style.left = c.start * pps() + 'px';
+    if (c.trackId !== tId) {
+      c.trackId = tId; project.activeTrack = tId;
+      const lane = tlLanes.children[li]; lane.appendChild(el); el.setPointerCapture(e.pointerId);
+      el._key = ''; drawTimeline();
+    }
   });
   const end = () => {
     if (!drag) return;
@@ -1716,7 +1816,9 @@ function bindClip(el) {
     drag = null;
   };
   el.addEventListener('pointerup', end); el.addEventListener('pointercancel', end);
-  el.addEventListener('click', () => { if (el.dataset.id !== selectedId) selectClip(el.dataset.id); });
+  el.addEventListener('click', () => {
+    if (el.dataset.id !== selectedId) { const c = getClip(el.dataset.id); if (c) project.activeTrack = c.trackId; selectClip(el.dataset.id); }
+  });
 }
 function selectClip(id) {
   selectedId = id;
@@ -1726,7 +1828,8 @@ function updateClipBar() {
   const c = selClip();
   $('clipBar').hidden = !c;
   if (!c) return;
-  $('clipTitle').textContent = c.name + ' · ' + clipDur(c).toFixed(2) + ' s' + (c.chain.filter((s) => s.on).length ? ' · ' + c.chain.filter((s) => s.on).length + ' effects' : '');
+  const t = getTrack(c.trackId);
+  $('clipTitle').textContent = c.name + ' · ' + clipDur(c).toFixed(2) + ' s · ' + t.name + (c.chain.filter((s) => s.on).length ? ' · ' + c.chain.filter((s) => s.on).length + ' effects' : '');
   $('clipEdit').hidden = c.src.kind !== 'design';
   const ph = project.playhead;
   $('clipSplit').disabled = !(ph > c.start + 0.01 && ph < c.start + clipDur(c) - 0.01);
@@ -1735,6 +1838,7 @@ function updateClipBar() {
 function addClip(clip, at) {
   pushHistory();
   clip.id = uid(); clip.chain ||= []; clip.trim ||= { a: 0, b: null };
+  clip.trackId ||= project.activeTrack;
   clip.start = at ?? project.playhead;
   project.clips.push(clip);
   selectedId = clip.id;
@@ -1750,7 +1854,67 @@ async function addClipAndAdvance(clip) {
   drawTimeline();
   const x = clip.start * pps();
   if (x < tl.scrollLeft || x > tl.scrollLeft + tl.clientWidth - 40) tl.scrollLeft = Math.max(0, x - 30);
+  const li = trackIndex(clip.trackId) * LANE_H;
+  if (li < tlBody.scrollTop || li > tlBody.scrollTop + tlBody.clientHeight - LANE_H) tlBody.scrollTop = li;
 }
+
+/* ---------- Tracks: add, settings, duplicate, delete ---------- */
+$('addTrackBtn').addEventListener('click', () => {
+  if (project.tracks.length >= MAX_TRACKS) return showStatus('Maximum of ' + MAX_TRACKS + ' tracks');
+  pushHistory();
+  const t = newTrack(project.tracks.length + 1);
+  project.tracks.push(t); project.activeTrack = t.id;
+  if (project.tlHeight && project.tlHeight >= (project.tracks.length - 1) * LANE_H) project.tlHeight = null; // keep growing while everything fits
+  commit(); tlBody.scrollTop = tlBody.scrollHeight;
+});
+let trackDials = null;
+function openTrackSettings(id) {
+  const t = getTrack(id); if (!t) return;
+  $('trkName').value = t.name;
+  $('trkTitle').textContent = (settings.trackColors ? (trackIndex(id) + 1) + ' · ' : '') + t.name;
+  let snap = null;
+  trackDials = new Dials($('trkDials'), [
+    { k: 'vol', n: 'Volume', min: 0, max: 150, d: 100, u: '%', tip: 'Loudness of the whole track · 100% = unchanged' },
+    { k: 'pan', n: 'Pan', min: -100, max: 100, d: 0, tip: '-100 = left · 0 = center · 100 = right' }], t, {
+    onInput: () => { if (!snap) snap = snapshot(); },
+    onCommit: () => { undoStack.push(snap || snapshot()); snap = null; redoStack = []; updateUndoButtons(); scheduleSave(); restartIfPlaying(); },
+  });
+  $('trackModal').dataset.id = id;
+  $('trkUp').disabled = trackIndex(id) === 0; $('trkDown').disabled = trackIndex(id) === project.tracks.length - 1;
+  $('trkDup').disabled = project.tracks.length >= MAX_TRACKS; $('trkDel').disabled = project.tracks.length <= 1;
+  openModal('trackModal');
+}
+const curTrackId = () => $('trackModal').dataset.id;
+$('trkName').addEventListener('change', () => {
+  const t = getTrack(curTrackId()), n = $('trkName').value.trim(); if (!n || n === t.name) return;
+  pushHistory(); t.name = n; $('trkTitle').textContent = n; commit();
+});
+function moveTrack(dir) {
+  const i = trackIndex(curTrackId()), j = i + dir; if (j < 0 || j >= project.tracks.length) return;
+  pushHistory(); [project.tracks[i], project.tracks[j]] = [project.tracks[j], project.tracks[i]]; commit();
+  $('trkUp').disabled = j === 0; $('trkDown').disabled = j === project.tracks.length - 1;
+}
+$('trkUp').addEventListener('click', () => moveTrack(-1));
+$('trkDown').addEventListener('click', () => moveTrack(1));
+$('trkDup').addEventListener('click', () => {
+  if (project.tracks.length >= MAX_TRACKS) return;
+  const t = getTrack(curTrackId()); pushHistory();
+  const n = { ...newTrack(project.tracks.length + 1), name: t.name + ' copy', vol: t.vol, pan: t.pan };
+  project.tracks.splice(trackIndex(t.id) + 1, 0, n);
+  project.clips.filter((c) => c.trackId === t.id).forEach((c) => project.clips.push({ ...deepCopy(c), id: uid(), trackId: n.id }));
+  project.activeTrack = n.id; closeModal('trackModal'); commit(); showStatus('Track duplicated — change one and compare with Solo');
+});
+$('trkDel').addEventListener('click', () => {
+  const t = getTrack(curTrackId()); if (project.tracks.length <= 1) return;
+  const n = project.clips.filter((c) => c.trackId === t.id).length;
+  if (n && !confirm(`Delete "${t.name}" and its ${n} clip${n === 1 ? '' : 's'}?`)) return;
+  pushHistory();
+  project.clips = project.clips.filter((c) => c.trackId !== t.id);
+  project.tracks = project.tracks.filter((x) => x.id !== t.id);
+  if (project.activeTrack === t.id) project.activeTrack = project.tracks[0].id;
+  if (selectedId && !getClip(selectedId)) selectedId = null;
+  closeModal('trackModal'); commit(); renderTransform();
+});
 
 /* ---------- Clip actions ---------- */
 $('clipEdit').addEventListener('click', () => { const c = selClip(); if (c && c.src.kind === 'design') openWorkshop(deepCopy(c.src.design), c.id); });
@@ -2478,6 +2642,7 @@ function openExport() {
     b.disabled = (b.dataset.v === 'sel' && !selection) || (b.dataset.v === 'clip' && !c);
   });
   if ((exRange === 'sel' && !selection) || (exRange === 'clip' && !c)) exRange = 'all';
+  $('exTrackBtn').textContent = 'Track: ' + getTrack(project.activeTrack).name;
   setExRange(exRange);
   const fmt = $('exFormat');
   [...fmt.options].forEach((o) => (o.disabled = o.value.startsWith('mp3') && !hasLame()));
@@ -2489,14 +2654,17 @@ function openExport() {
 }
 function setExRange(v) {
   exRange = v;
-  document.querySelectorAll('#exRange .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.v === v));
+  document.querySelectorAll('#exRange .seg-btn, #exRange2 .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.v === v));
   const slug = (s) => s.replace(/[\\/:*?"<>|]+/g, '').replace(/\s+/g, '_').slice(0, 60) || 'listen';
   const c = selClip();
-  $('exName').value = v === 'clip' && c ? slug(c.name) : slug(project.name) + (v === 'sel' ? '_selection' : '');
-  const dur = v === 'sel' ? selection.b - selection.a : v === 'clip' ? clipDur(c) : projectEnd();
-  $('exInfo').textContent = 'Length: ' + fmtTime(dur);
+  const tr = getTrack(project.activeTrack);
+  $('exName').value = v === 'clip' && c ? slug(c.name) : slug(project.name) + (v === 'sel' ? '_selection' : v === 'track' ? '_' + slug(tr.name) : '');
+  const trEnd = project.clips.filter((x) => x.trackId === tr.id).reduce((m, x) => Math.max(m, x.start + clipDur(x)), 0);
+  const dur = v === 'sel' ? selection.b - selection.a : v === 'clip' ? clipDur(c) : v === 'track' ? trEnd : projectEnd();
+  const muted = project.tracks.filter((t) => !audible(t)).length;
+  $('exInfo').textContent = 'Length: ' + fmtTime(dur) + (v !== 'clip' && v !== 'track' && muted ? ' · ' + muted + ' track' + (muted === 1 ? ' is' : 's are') + ' left out (muted or not in solo)' : '');
 }
-$('exRange').addEventListener('click', (e) => { const b = e.target.closest('.seg-btn'); if (b && !b.disabled) setExRange(b.dataset.v); });
+['exRange', 'exRange2'].forEach((id) => $(id).addEventListener('click', (e) => { const b = e.target.closest('.seg-btn'); if (b && !b.disabled) setExRange(b.dataset.v); }));
 $('exportBtn').addEventListener('click', () => { if (!project.clips.length) { showStatus('Nothing to export yet'); return; } openExport(); });
 
 async function buildExport() {
@@ -2506,6 +2674,7 @@ async function buildExport() {
   let b;
   if (exRange === 'clip') { const c = selClip(); await renderClip(c); const t = clipBuf(c); b = { L: t.L.slice(), R: t.R.slice() }; }
   else if (exRange === 'sel') b = mixRange(selection.a, selection.b);
+  else if (exRange === 'track') { const id = project.activeTrack; b = mixRange(0, Math.max(0.01, project.clips.filter((x) => x.trackId === id).reduce((m, x) => Math.max(m, x.start + clipDur(x)), 0)), id); }
   else b = mixRange(0, projectEnd());
   if (settings.exNorm) normalizeBuf(b, 0.891);
   else { const p = peakOf(b); if (p > 1) scaleBuf(b, 0.999 / p); }
@@ -2594,13 +2763,14 @@ $('brand').addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key =
 /* ---------- Settings ---------- */
 function openSettings() {
   $('setUndo').value = settings.undo; $('setPick').value = settings.pickMin;
-  $('setAuto').checked = settings.autoPreview; $('setMicNs').checked = settings.micNs;
+  $('setAuto').checked = settings.autoPreview; $('setMicNs').checked = settings.micNs; $('setTrackColors').checked = settings.trackColors;
   openModal('settingsModal');
 }
 $('setUndo').addEventListener('change', (e) => { settings.undo = clamp(Math.round(+e.target.value) || 20, 5, 100); e.target.value = settings.undo; saveSettings(); });
 $('setPick').addEventListener('change', (e) => { settings.pickMin = clamp(Math.round(+e.target.value) || 0, 0, 120); e.target.value = settings.pickMin; saveSettings(); updatePickHint(); });
 $('setAuto').addEventListener('change', (e) => { settings.autoPreview = e.target.checked; saveSettings(); });
 $('setMicNs').addEventListener('change', (e) => { settings.micNs = e.target.checked; saveSettings(); });
+$('setTrackColors').addEventListener('change', (e) => { settings.trackColors = e.target.checked; saveSettings(); if (project) drawTimeline(); });
 
 /* ---------- Projects ---------- */
 $('projectName').addEventListener('click', async () => {
@@ -2642,6 +2812,10 @@ function refreshAll() {
   $('projectName').textContent = project.name;
   updateUndoButtons(); drawTimeline(); renderTransform();
 }
+
+// Save right away when the app is closed or put into the background
+window.addEventListener('pagehide', () => { if (saveTimer) saveNow(); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'hidden' && saveTimer) saveNow(); });
 
 /* ---------- Keyboard (desktop) ---------- */
 document.addEventListener('keydown', (e) => {

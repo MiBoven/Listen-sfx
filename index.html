@@ -56,15 +56,26 @@
 
 <!-- Timeline -->
 <section class="card timeline-card">
-  <div class="timeline" id="timeline">
-    <div class="tl-inner" id="tlInner">
-      <canvas class="tl-ruler" id="tlRuler" height="24"></canvas>
-      <div class="tl-track" id="tlTrack"></div>
-      <div class="tl-selection" id="tlSelection" hidden></div>
-      <div class="tl-playhead" id="tlPlayhead"></div>
+  <div class="tl-box">
+    <div class="tl-top">
+      <button class="tl-add" id="addTrackBtn" title="Add track">＋ Track</button>
+      <div class="tl-rulerwrap"><canvas class="tl-ruler" id="tlRuler" height="24"></canvas><div class="ruler-ph" id="rulerPlayhead"></div></div>
     </div>
+    <div class="tl-body" id="tlBody">
+      <div class="tl-rows">
+        <div class="tl-heads" id="tlHeads"></div>
+        <div class="timeline" id="timeline">
+          <div class="tl-inner" id="tlInner">
+            <div id="tlLanes"></div>
+            <div class="tl-selection" id="tlSelection" hidden></div>
+            <div class="tl-playhead" id="tlPlayhead"></div>
+          </div>
+        </div>
+      </div>
+    </div>
+    <div class="tl-grip" id="tlGrip" title="Drag to make the timeline taller or smaller"></div>
   </div>
-  <p class="tl-hint" id="tlHint">Tap the ruler to move the playhead · drag along the ruler to select a range · tap a clip to select it, then drag to move it</p>
+  <p class="tl-hint" id="tlHint">Ruler: tap = playhead, drag = select a range · Clip: tap to select, then drag (also onto another track) · Track name: tap = active track (new clips go there), tap again = settings · S = solo (hold to add more)</p>
   <div class="transport">
     <button class="icon accent" id="playBtn" title="Play / pause" aria-label="Play">▶</button>
     <button class="icon" id="stopBtn" title="Back to start" aria-label="Stop">■</button>
@@ -232,6 +243,7 @@
     <div class="set-row"><label for="setUndo">Undo steps</label><input type="number" id="setUndo" min="5" max="100" step="1"></div>
     <div class="set-row"><label for="setPick">Ask for a section on files longer than (minutes, 0 = always)</label><input type="number" id="setPick" min="0" max="120" step="1"></div>
     <div class="set-row"><label for="setAuto">Play a sound automatically after changing it</label><input type="checkbox" id="setAuto"></div>
+    <div class="set-row"><label for="setTrackColors">Colored, numbered tracks</label><input type="checkbox" id="setTrackColors"></div>
     <div class="set-row"><label for="setMicNs">Browser noise suppression while recording</label><input type="checkbox" id="setMicNs"></div>
     <p class="hint">Off gives you the raw sound (best for effects). On cleans up background noise but can swallow quiet knocks.</p>
     <button class="close" data-close>Close</button>
@@ -256,6 +268,9 @@
       <button class="seg-btn active" data-v="all">Everything</button>
       <button class="seg-btn" data-v="sel">Selection</button>
       <button class="seg-btn" data-v="clip">Selected clip</button>
+    </div>
+    <div class="segment" id="exRange2">
+      <button class="seg-btn" data-v="track" id="exTrackBtn">Active track</button>
     </div>
     <div class="row"><label class="label-main" for="exFormat">Format</label>
       <select id="exFormat">
@@ -306,6 +321,23 @@
       <button class="primary" id="recStop">■ Stop &amp; use</button>
       <button id="recCancel">Cancel</button>
     </div>
+  </div>
+</div>
+
+<div class="modal-bg" id="trackModal" hidden>
+  <div class="modal">
+    <h2 id="trkTitle">Track</h2>
+    <div class="row"><label class="label-main" for="trkName">Name</label><input type="text" id="trkName"></div>
+    <div id="trkDials" class="trk-dials"></div>
+    <div class="btn-row">
+      <button id="trkUp">↑ Move up</button>
+      <button id="trkDown">↓ Move down</button>
+    </div>
+    <div class="btn-row">
+      <button id="trkDup">Duplicate track</button>
+      <button id="trkDel" class="danger">Delete track</button>
+    </div>
+    <button class="close" data-close>Close</button>
   </div>
 </div>
 

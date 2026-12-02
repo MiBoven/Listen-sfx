@@ -50,15 +50,20 @@ Listen is a browser app for making cinematic sound effects fast, without digging
 - Long files (default: over 5 minutes, adjustable; 0 = always) first open a **section picker** with a waveform, start/end sliders and a preview, so only the part you need is kept. *Always pick a section first* forces the picker for every file.
 - **Record with the microphone**, with a level meter. After recording, the app jumps straight to Magic Transform.
 
-### Track & export
-- One audio track: clips can be placed freely, overlap (they are mixed), and snap to other clips, the playhead and 0.
-- Tap a clip to select it, then drag it to move it. Clip actions: **Edit in Workshop** (Workshop sounds), **Split** at the playhead, **Trim to selection**, **Duplicate**, **Save to My Sounds**, **Delete**.
+### Tracks & export
+- Up to **8 tracks**, colored and numbered (can be switched off in Settings). Projects from earlier versions open with their clips on Track 1.
+- **Track heads** (left, fixed while scrolling): tap = make the track **active** (new clips from Create, the Workshop, recordings, imports and My Sounds land there at the playhead); tap the active track again = **track settings** (name, volume, pan, move up/down, duplicate, delete).
+- **M** mutes a track. **S** solos it *exclusively* for quick A/B comparisons; **hold S** to add more tracks to the solo. Muted or not-soloed tracks are dimmed, and changes apply instantly while playing.
+- **Duplicate track** copies the track with all its clips, which is handy for trying a variation and comparing it with Solo.
+- Clips can be placed freely and overlap (they are mixed). They snap to other clips on any track, to the playhead and to 0. Drag a selected clip up or down to move it to another track.
+- The timeline shows up to 4 tracks by default; drag the **grip** under it to make it taller or smaller (saved per project).
+- Clip actions: **Edit in Workshop** (Workshop sounds), **Split** at the playhead, **Trim to selection**, **Duplicate**, **Save to My Sounds**, **Delete**.
 - Tap the ruler to place the playhead; drag along the ruler to select a range. Play, back to start, loop, and zoom (−, fit, +).
-- **Export** everything, the current selection, or the selected clip as **MP3** (320/192/128 kbps) or **WAV** (16/24-bit), in stereo or mono, with optional normalization (peak −1 dB). Exports can be downloaded or shared via the share sheet.
-- **Undo/redo** (default 20 steps, adjustable 5–100 in Settings). Desktop shortcuts: Space = play/pause, Ctrl/Cmd+Z / Ctrl+Y = undo/redo, Delete = delete clip.
+- **Export** everything, the current selection, the selected clip or the **active track** as **MP3** (320/192/128 kbps) or **WAV** (16/24-bit), in stereo or mono, with optional normalization (peak −1 dB). Muted and not-soloed tracks are left out of "Everything" and "Selection". Exports can be downloaded or shared via the share sheet.
+- **Undo/redo** (default 20 steps, adjustable 5–100 in Settings) also covers track changes. Desktop shortcuts: Space = play/pause, Ctrl/Cmd+Z / Ctrl+Y = undo/redo, Delete = delete clip.
 
 ### Projects
-- Projects save automatically while you work and reopen on the next visit.
+- Projects save automatically while you work (and right away when the app is closed or sent to the background) and reopen on the next visit.
 - **Projects…** in the menu: open, rename, duplicate or delete projects, create new ones, and see the storage used.
 - Audio that is no longer used is cleaned up when a project is opened.
 
