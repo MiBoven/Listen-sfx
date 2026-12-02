@@ -191,6 +191,7 @@
     <div class="card">
       <div class="row"><label class="label-main" for="wsName">Name</label><input type="text" id="wsName"></div>
       <div class="row"><label class="label-main" for="wsStart">Start</label><select id="wsStart"></select></div>
+      <button class="wide" id="wsRebuild">🎙 Rebuild from audio…</button>
       <div class="label-main ws-label">Variants <span class="muted">— copy the sound, change the copy, tap A / B to compare</span></div>
       <div class="chips" id="wsVariants"></div>
     </div>
@@ -201,6 +202,7 @@
         <button class="icon" id="wsStop" title="Stop">■</button>
         <span class="time" id="wsTime">0:00.00</span>
         <span class="spacer"></span>
+        <button class="icon sm orig" id="wsOrig" title="Play the original audio" hidden>Orig</button>
         <button class="icon sm" id="wsVary" title="Vary">🎲</button>
         <button class="icon sm" id="wsPin" title="Pin the mix at the top">📌</button>
       </div>
@@ -316,6 +318,7 @@
   <div class="modal">
     <h2>Recording</h2>
     <div class="rec-time" id="recTime">0:00.0</div>
+    <p class="hint" id="recLimit"></p>
     <div class="meter"><div id="recMeter"></div></div>
     <div class="btn-row">
       <button class="primary" id="recStop">■ Stop &amp; use</button>
@@ -337,6 +340,45 @@
       <button id="trkDup">Duplicate track</button>
       <button id="trkDel" class="danger">Delete track</button>
     </div>
+    <button class="close" data-close>Close</button>
+  </div>
+</div>
+
+<div class="modal-bg" id="rebuildModal" hidden>
+  <div class="modal">
+    <h2>Rebuild from audio</h2>
+    <p class="hint">Analyses a sound (up to 10 s) and rebuilds it with layers and curves you can keep changing — e.g. turn a spoken word into an 8-bit voice. Works best for single sounds: words, beeps, whistles, whooshes and hits.</p>
+    <div class="label-main">Source</div>
+    <div class="btn-row">
+      <button id="rbFile">📂 File</button>
+      <button id="rbMic">🎙 Record</button>
+    </div>
+    <div class="btn-row">
+      <button id="rbClip">Selected clip</button>
+      <button id="rbSel">Timeline selection</button>
+    </div>
+    <input type="file" id="rbFileInput" accept="audio/*,video/*">
+    <p class="hint" id="rbSrcInfo">No audio chosen yet.</p>
+    <div class="label-main">Rebuild as</div>
+    <div class="segment" id="rbMode">
+      <button class="seg-btn active" data-v="auto">Auto</button>
+      <button class="seg-btn" data-v="voice">Voice</button>
+      <button class="seg-btn" data-v="tone">Tone</button>
+      <button class="seg-btn" data-v="noise">Noise</button>
+    </div>
+    <p class="hint">Voice = speech and singing · Tone = whistles, beeps, melodies · Noise = hits, whooshes, wind.</p>
+    <div class="label-main">Style</div>
+    <div class="segment" id="rbStyle">
+      <button class="seg-btn active" data-v="natural">Natural</button>
+      <button class="seg-btn" data-v="16bit">16-bit</button>
+      <button class="seg-btn" data-v="8bit">8-bit</button>
+      <button class="seg-btn" data-v="robot">Robot</button>
+    </div>
+    <div class="btn-row">
+      <button id="rbPlay">▶ Original</button>
+      <button class="primary" id="rbGo">Rebuild</button>
+    </div>
+    <p class="hint">The result becomes a new variant, so your current sound stays as it is.</p>
     <button class="close" data-close>Close</button>
   </div>
 </div>

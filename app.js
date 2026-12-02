@@ -5,7 +5,7 @@
    export. Everything runs client-side; no network requests.
    ===================================================================== */
 
-const APP_VERSION = '0.4.0';
+const APP_VERSION = '0.5.0';
 const SR = 48000;
 const $ = (id) => document.getElementById(id);
 
@@ -537,8 +537,9 @@ function generate(engineId, params, seed) {
    has the same sections and controls: Source, Pitch, Volume,
    Brightness, Movement, Character.
    ===================================================================== */
-const SRC_TYPES = ['Sine', 'Triangle', 'Saw', 'Square', 'Noise', 'Notes'];
-const T_SINE = 0, T_TRI = 1, T_SAW = 2, T_SQR = 3, T_NOISE = 4, T_NOTES = 5;
+const SRC_TYPES = ['Sine', 'Triangle', 'Saw', 'Square', 'Noise', 'Notes', 'Voice']; // Voice only exists on rebuilt layers
+const T_SINE = 0, T_TRI = 1, T_SAW = 2, T_SQR = 3, T_NOISE = 4, T_NOTES = 5, T_VOICE = 6;
+const CARRIERS = ['Saw', 'Square', 'Thin pulse', 'Noise', 'Sine'];
 const INSTRUMENTS = ['E-piano', 'Bell', 'Pluck', 'Organ', 'Pad', 'Chip'];
 const HARMONIES = ['Major', 'Minor', 'Pentatonic', 'Dreamy', 'Mysterious', 'Dark', 'Power'];
 const HARM_CHORD = [[0, 4, 7], [0, 3, 7], [0, 4, 7, 9], [0, 4, 7, 11, 14], [0, 4, 8], [0, 1, 6], [0, 7, 12]];
@@ -551,7 +552,8 @@ function layerDefaults(type = T_SINE) {
     level: 80, delay: 0, attack: 0.005, dur: 1, decay: 50,
     ftype: 0, b0: 16000, b1: 16000, bcurve: 0, reso: 10,
     vib: 0, vrate: 6, pulse: 0, prate: 8, pan0: 0, pan1: 0, width: 0,
-    drive: 0, crush: 16 };
+    drive: 0, crush: 16, srate: 48000,
+    pshift: 0, bshift: 0, carrier: 0, formant: 0, breath: 60, curves: null, voice: null };
 }
 
 // Level and Length (first in the Volume section)
@@ -566,7 +568,11 @@ const SECTIONS = [
     { k: 'attack', n: 'Fade in', min: 0, max: 10, d: 0.005, u: 's', tip: 'Short = hard hit · long = swelling, creeping in' },
     { k: 'decay', n: 'Fade out', min: 0, max: 100, d: 50, u: '%', tip: '0 = constant level until the end, like a tone generator · high = dies away quickly, like a hit or pluck' }] },
   { id: 'source', name: 'Source', open: true, defs: (L) => {
-    const d = [{ k: 'type', n: 'Source', opts: SRC_TYPES, d: 0, tip: 'The raw material. Sine = pure, round · Triangle = soft · Saw = bright, buzzy · Square = hollow, retro · Noise = air, blasts, wind · Notes = instruments and melodies' }];
+    const d = [{ k: 'type', n: 'Source', opts: L.voice ? SRC_TYPES : SRC_TYPES.slice(0, 6), d: 0, tip: 'The raw material. Sine = pure, round · Triangle = soft · Saw = bright, buzzy · Square = hollow, retro · Noise = air, blasts, wind · Notes = instruments and melodies' + (L.voice ? ' · Voice = the rebuilt voice from your recording' : '') }];
+    if (L.type === T_VOICE) d.push(
+      { k: 'carrier', n: 'Voice sound', opts: CARRIERS, d: 0, tip: 'What the voice is made of. Saw = clear robot · Square = 8-bit console · Thin pulse = nasal chip voice · Noise = whisper · Sine = soft, muffled' },
+      { k: 'formant', n: 'Formant', min: -12, max: 12, d: 0, u: 'st', tip: 'Shifts the vocal tract: lower = bigger, deeper character · higher = smaller, cartoon-like — without changing the pitch' },
+      { k: 'breath', n: 'Breath', min: 0, max: 100, d: 60, u: '%', tip: 'How strongly S, T, H and other unvoiced sounds come through' });
     if (L.type === T_NOISE) d.push({ k: 'color', n: 'Noise color', opts: ['Bright', 'Medium', 'Dark'], d: 1, tip: 'Bright = hiss, sizzle · Medium = wind, surf · Dark = rumble, thunder' });
     if (L.type === T_NOTES) d.push(
       { k: 'inst', n: 'Instrument', opts: INSTRUMENTS, d: 0, tip: 'E-piano = warm keys · Bell = glitter, chimes · Pluck = harp, guitar · Organ = steady · Pad = choir-like, soft · Chip = 8-bit' },
@@ -577,6 +583,8 @@ const SECTIONS = [
     return d; } },
   { id: 'pitch', name: 'Pitch', open: true, defs: (L) => {
     if (L.type === T_NOISE) return [];
+    if (L.curves && L.curves.pitch && L.type !== T_NOTES) return [
+      { k: 'pshift', n: 'Pitch shift', min: -24, max: 24, d: 0, u: 'st', tip: 'Moves the whole pitch curve up or down — 12 = one octave' }];
     if (L.type === T_NOTES) return (L.notes && L.notes.length ? [] : [
       { k: 'note', n: 'Root note', min: 24, max: 96, d: 60, u: 'note', tip: 'The base note when no notes are picked below — C4 is middle C' }]).concat([
       { k: 'glide', n: 'Glide', min: -24, max: 24, d: 0, u: 'st', tip: 'Bends everything up or down over the length — rising magic, falling defeat' }]);
@@ -585,7 +593,10 @@ const SECTIONS = [
       { k: 'f1', n: 'End pitch', min: 20, max: 8000, log: true, d: 440, u: 'Hz', tip: 'Pitch at the end. Lower than start = falling (laser, power down) · higher = rising (riser, power up)' },
       { k: 'pcurve', n: 'Pitch curve', min: -100, max: 100, d: 0, tip: 'Negative = changes fast at first (punchy drops) · positive = slow start, fast finish (risers)' }];
   } },
-  { id: 'bright', name: 'Brightness', open: false, defs: () => [
+  { id: 'bright', name: 'Brightness', open: false, defs: (L) => L.curves && L.curves.bright ? [
+    { k: 'ftype', n: 'Filter', opts: ['Low-pass', 'High-pass', 'Band-pass'], d: 0, tip: 'Low-pass = removes highs (muffled) · High-pass = removes lows (thin) · Band-pass = keeps a narrow band' },
+    { k: 'bshift', n: 'Brightness shift', min: -24, max: 24, d: 0, u: 'st', tip: 'Moves the whole brightness curve: lower = darker, higher = brighter' },
+    { k: 'reso', n: 'Resonance', min: 0, max: 100, d: 10, u: '%', tip: 'Emphasis at the filter frequency — high values whistle and screech' }] : [
     { k: 'ftype', n: 'Filter', opts: ['Low-pass', 'High-pass', 'Band-pass'], d: 0, tip: 'Low-pass = removes highs (muffled) · High-pass = removes lows (thin) · Band-pass = keeps a narrow band (whistling wind, radio)' },
     { k: 'b0', n: 'Start', min: 30, max: 18000, log: true, d: 16000, u: 'Hz', tip: 'Filter frequency at the beginning. Low = dark, far away · high = bright, close' },
     { k: 'b1', n: 'End', min: 30, max: 18000, log: true, d: 16000, u: 'Hz', tip: 'Filter frequency at the end — bright → dark makes a blast fade into the distance' },
@@ -601,7 +612,8 @@ const SECTIONS = [
     { k: 'width', n: 'Width', min: 0, max: 100, d: 0, u: '%', tip: 'Stereo spread — 0 = narrow, 100 = all around you' }] },
   { id: 'char', name: 'Character', open: false, defs: () => [
     { k: 'drive', n: 'Drive', min: 0, max: 100, d: 0, u: '%', tip: 'Distortion — warmer and fatter, then dirty and aggressive' },
-    { k: 'crush', n: 'Bits', min: 2, max: 16, d: 16, int: true, tip: '16 = clean · lower = crunchy retro console sound' }] },
+    { k: 'crush', n: 'Bits', min: 2, max: 16, d: 16, int: true, tip: '16 = clean · lower = crunchy retro console sound' },
+    { k: 'srate', n: 'Sample rate', min: 2000, max: 48000, log: true, d: 48000, u: 'Hz', tip: '48k = clean · ~24k = 16-bit console · ~11k = 8-bit console · lower = gritty, metallic' }] },
 ];
 
 const shapeU = (u, curve) => Math.pow(u, Math.pow(2, curve / 40));
@@ -730,6 +742,7 @@ function renderLayer(L, rnd) {
   const vibFn = (t) => 1 + vibDepth * Math.sin(vibW * t);
   // --- source
   if (P.type === T_NOTES) renderNotes(P, sL, sR, rnd, vibFn);
+  else if (P.type === T_VOICE) renderVoice(P, sL, sR, n, rnd, vibFn);
   else if (P.type === T_NOISE) {
     let bL = 0, bR = 0, pL = 0, pR = 0;
     for (let i = 0; i < total; i++) {
@@ -739,18 +752,20 @@ function renderLayer(L, rnd) {
       else { bL = bL * 0.985 + xl * 0.15; bR = bR * 0.985 + xr * 0.15; sL[i] = bL * 1.3; sR[i] = bR * 1.3; }
     }
   } else {
-    const k = Math.pow(2, P.pcurve / 40), det = 1 + w * 0.006;
+    const det = 1 + w * 0.006, fAt = pitchFn(P, n);
     let a = 0, b = rnd() * w;
     for (let i = 0; i < total; i++) {
-      const t = i / SR, u = Math.min(1, i / n);
-      const f = P.f0 * Math.pow(P.f1 / P.f0, Math.pow(u, k)) * vibFn(t), dt = f / SR, dt2 = dt * det;
+      const t = i / SR;
+      const f = fAt(i) * vibFn(t), dt = f / SR, dt2 = dt * det;
       a += dt; if (a >= 1) a -= 1; b += dt2; if (b >= 1) b -= 1;
       sL[i] = oscSample(P.type, a, dt); sR[i] = oscSample(P.type, b, dt2);
     }
   }
   // --- brightness, envelope, movement, character
   const fL = new SVF(), fR = new SVF(), q = 0.6 + Math.pow(P.reso / 100, 2) * 18, bk = Math.pow(2, P.bcurve / 40);
-  const filt = !(P.ftype === 0 && P.b0 >= 17000 && P.b1 >= 17000);
+  const bc = P.curves && P.curves.bright, bsh = Math.pow(2, P.bshift / 12), vc = P.curves && P.curves.vol;
+  const filt = bc || !(P.ftype === 0 && P.b0 >= 17000 && P.b1 >= 17000);
+  const hold = P.srate < 47000 ? SR / P.srate : 0; let hAcc = hold, hL = 0, hR = 0;
   const drive = 1 + P.drive / 100 * 25, dn = Math.tanh(drive), q2 = Math.pow(2, P.crush - 1);
   const att = Math.max(0.001, P.attack), dk = P.decay / 100 * 4, pd = P.pulse / 100, pw = TAU * P.prate, lvl = Math.pow(P.level / 100, 1.5);
   const rel = Math.max(1, Math.min(n, Math.round(0.008 * SR))), ring = P.type === T_NOTES && P.mode >= 2;
@@ -758,7 +773,7 @@ function renderLayer(L, rnd) {
     const t = i / SR, u = Math.min(1, i / n);
     let l = sL[i], r = sR[i];
     if (filt) {
-      const fc = P.b0 * Math.pow(P.b1 / P.b0, Math.pow(u, bk));
+      const fc = bc ? curveLog(bc, u) * bsh : P.b0 * Math.pow(P.b1 / P.b0, Math.pow(u, bk));
       fL.run(l, fc, q); fR.run(r, fc, q);
       l = P.ftype === 0 ? fL.lp : P.ftype === 1 ? fL.hp : fL.bp * Math.min(3, Math.sqrt(q));
       r = P.ftype === 0 ? fR.lp : P.ftype === 1 ? fR.hp : fR.bp * Math.min(3, Math.sqrt(q));
@@ -768,10 +783,12 @@ function renderLayer(L, rnd) {
     if (ring) e *= dk > 0 ? Math.pow(1 - u * 0.85, dk) : 1;
     else if (i >= n) e = 0;
     else { if (dk > 0) e *= Math.pow(1 - u, dk); if (i >= n - rel) e *= (n - i) / rel; }
+    if (vc && i < n) e *= curveLin(vc, u);
     if (pd > 0) e *= 1 - pd * (0.5 + 0.5 * Math.sin(pw * t));
     l *= e; r *= e;
     if (P.drive > 0) { l = Math.tanh(l * drive) / dn; r = Math.tanh(r * drive) / dn; }
     if (P.crush < 16) { l = Math.round(l * q2) / q2; r = Math.round(r * q2) / q2; }
+    if (hold) { hAcc += 1; if (hAcc >= hold) { hAcc -= hold; hL = l; hR = r; } l = hL; r = hR; }
     const [gl, gr] = panGains((P.pan0 + (P.pan1 - P.pan0) * u) / 100);
     out.L[start + i] = l * gl * 1.414 * lvl; out.R[start + i] = r * gr * 1.414 * lvl;
   }
@@ -795,7 +812,10 @@ function renderDesign(layers, seed, onlyIdx = -1) {
 }
 function layerSummary(L) {
   if (L.type === T_NOTES) return INSTRUMENTS[L.inst] + ' · ' + ['single note', 'chord', 'arpeggio', 'random notes'][L.mode] + (L.notes && L.notes.length ? ' · ' + L.notes.map(midiName).join(' ') : '');
-  if (L.type === T_NOISE) return ['Bright', 'Medium', 'Dark'][L.color] + ' noise';
+  const cv = L.curves && (L.curves.pitch || L.curves.vol || L.curves.bright) ? ' · curves' : '';
+  if (L.type === T_VOICE) return 'Voice · ' + CARRIERS[L.carrier || 0] + cv;
+  if (L.type === T_NOISE) return ['Bright', 'Medium', 'Dark'][L.color] + ' noise' + cv;
+  if (L.curves && L.curves.pitch) return SRC_TYPES[L.type] + ' · pitch curve' + (L.curves.vol || L.curves.bright ? ' + more' : '');
   const f = (v) => fmtVal({ u: 'Hz' }, v) + ' Hz';
   return SRC_TYPES[L.type] + ' ' + (Math.abs(L.f0 - L.f1) < 1 ? f(L.f0) : f(L.f0) + ' → ' + f(L.f1));
 }
@@ -927,6 +947,215 @@ function parseNotes(text) {
     if (m[3]) CHORD_TYPES[m[3]].forEach((iv) => out.push(root + iv)); else out.push(root);
   }
   return { notes: out.filter((n) => n >= 12 && n <= 120).slice(0, 16), bad };
+}
+
+/* =====================================================================
+   Curves, Voice source (vocoder) and "Rebuild from audio" analysis
+   Curves are arrays of values at evenly spaced points over a layer's
+   length (index i ↔ u = i / (n - 1)).
+   ===================================================================== */
+function curveLin(c, u) {
+  const x = clamp(u, 0, 1) * (c.length - 1), i = Math.floor(x), f = x - i;
+  return i >= c.length - 1 ? c[c.length - 1] : c[i] * (1 - f) + c[i + 1] * f;
+}
+function curveLog(c, u) {
+  const x = clamp(u, 0, 1) * (c.length - 1), i = Math.floor(x), f = x - i;
+  if (i >= c.length - 1) return c[c.length - 1];
+  return Math.exp(Math.log(Math.max(1, c[i])) * (1 - f) + Math.log(Math.max(1, c[i + 1])) * f);
+}
+// Pitch (Hz) at sample i: follows the pitch curve if there is one, else start → end with curve
+function pitchFn(P, n) {
+  const pc = P.curves && P.curves.pitch;
+  if (pc) { const sh = Math.pow(2, P.pshift / 12); return (i) => curveLog(pc, Math.min(1, i / n)) * sh; }
+  const k = Math.pow(2, P.pcurve / 40);
+  return (i) => P.f0 * Math.pow(P.f1 / P.f0, Math.pow(Math.min(1, i / n), k));
+}
+
+/* ---------- compact storage of analysis data ---------- */
+function bytesToB64(u8) { let s = ''; for (let i = 0; i < u8.length; i += 8192) s += String.fromCharCode.apply(null, u8.subarray(i, i + 8192)); return btoa(s); }
+const b64Cache = new Map();
+function b64ToBytes(b64) {
+  let u = b64Cache.get(b64); if (u) return u;
+  const s = atob(b64); u = new Uint8Array(s.length); for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i);
+  if (b64Cache.size > 16) b64Cache.delete(b64Cache.keys().next().value);
+  b64Cache.set(b64, u); return u;
+}
+
+/* ---------- vocoder bands ---------- */
+const VOC_BANDS = 18, VOC_LO = 150, VOC_HI = 7000, VOC_Q = 4.3, VOC_FPS = 100, VOC_DB = 80;
+const vocCenters = (shiftSt = 0) => Array.from({ length: VOC_BANDS }, (_, b) => VOC_LO * Math.pow(VOC_HI / VOC_LO, b / (VOC_BANDS - 1)) * Math.pow(2, shiftSt / 12));
+
+// Voice source: a carrier (oscillator or noise) shaped by the measured band levels of the original
+function renderVoice(P, sL, sR, n, rnd, vibFn) {
+  const v = P.voice, E = b64ToBytes(v.e), V = b64ToBytes(v.v), frames = v.frames;
+  const total = sL.length, fAt = pitchFn(P, n), cs = vocCenters(P.formant);
+  const bp = cs.map((f) => new Biquad('bp', Math.min(f, SR * 0.45), VOC_Q)), ef = new Float32Array(VOC_BANDS);
+  const breath = P.breath / 100, ka = Math.exp(-1 / (0.008 * SR));
+  let ph = 0, lp = 0;
+  const amp = new Float32Array(VOC_BANDS), next = new Float32Array(VOC_BANDS);
+  for (let i = 0; i < total; i++) {
+    const u = Math.min(1, i / n), fp = u * (frames - 1), fi = Math.floor(fp), fr = fp - fi, f2 = Math.min(frames - 1, fi + 1);
+    const voicing = (V[fi] * (1 - fr) + V[f2] * fr) / 255;
+    // carrier
+    const f = fAt(i) * vibFn(i / SR), dt = f / SR; ph += dt; if (ph >= 1) ph -= 1;
+    const noise = rnd() * 2 - 1;
+    let osc;
+    switch (P.carrier) {
+      case 1: osc = (ph < 0.5 ? 1 : -1) + polyblep(ph, dt) - polyblep((ph + 0.5) % 1, dt); break;
+      case 2: osc = (ph < 0.12 ? 1 : -0.14); break;
+      case 3: osc = noise; break;
+      case 4: osc = Math.sin(TAU * ph); break;
+      default: osc = 2 * ph - 1 - polyblep(ph, dt);
+    }
+    const car = osc * (0.25 + 0.75 * voicing) + noise * (1 - voicing) * breath * 1.2 + noise * 0.02;
+    let y = 0;
+    for (let b = 0; b < VOC_BANDS; b++) {
+      if ((i & 31) === 0 && b === 0) {
+        for (let k = 0; k < VOC_BANDS; k++) {
+          const a = E[fi * VOC_BANDS + k], c = E[f2 * VOC_BANDS + k], db = (a * (1 - fr) + c * fr) / 255 * VOC_DB - VOC_DB;
+          next[k] = a === 0 && c === 0 ? 0 : Math.pow(10, db / 20);
+        }
+      }
+      amp[b] += (next[b] - amp[b]) * 0.02;
+      const x = bp[b].p(car);
+      ef[b] = Math.abs(x) + (ef[b] - Math.abs(x)) * ka; // carrier level in this band
+      y += x * amp[b] / (ef[b] + 0.002);
+    }
+    lp += 0.5 * (y - lp);
+    sL[i] = sR[i] = lp * 0.35;
+  }
+}
+
+/* ---------- analysis ---------- */
+const REBUILD_MAX = 10; // seconds
+function analyseAudio(buf) {
+  const n0 = Math.min(bufLen(buf), REBUILD_MAX * SR), x = new Float32Array(n0);
+  for (let i = 0; i < n0; i++) x[i] = (buf.L[i] + buf.R[i]) * 0.5;
+  const hop = SR / VOC_FPS, frames = Math.max(2, Math.floor(n0 / hop));
+  // band energies + overall level per frame
+  const cs = vocCenters(0), bands = cs.map((f) => new Biquad('bp', f, VOC_Q));
+  const pow = new Float32Array(frames * VOC_BANDS), rms = new Float32Array(frames), zcr = new Float32Array(frames);
+  for (let fI = 0; fI < frames; fI++) {
+    const s = fI * hop, e = Math.min(n0, s + hop);
+    let tot = 0, zc = 0;
+    for (let i = s; i < e; i++) { tot += x[i] * x[i]; if (i > s && (x[i - 1] < 0) !== (x[i] < 0)) zc++; }
+    rms[fI] = Math.sqrt(tot / Math.max(1, e - s)); zcr[fI] = zc / 2 / ((e - s) / SR);
+  }
+  for (let b = 0; b < VOC_BANDS; b++) {
+    const bq = bands[b];
+    for (let fI = 0; fI < frames; fI++) {
+      const s = fI * hop, e = Math.min(n0, s + hop); let acc = 0;
+      for (let i = s; i < e; i++) { const y = bq.p(x[i]); acc += y * y; }
+      pow[fI * VOC_BANDS + b] = acc / Math.max(1, e - s);
+    }
+  }
+  // pitch + voicing (YIN on a 12 kHz copy)
+  const D = 4, ds = new Float32Array(Math.floor(n0 / D)), aa = new Biquad('lp', 4000, 0.7);
+  for (let i = 0, j = 0; j < ds.length; i++) { const y = aa.p(x[i]); if (i % D === 0) ds[j++] = y; }
+  const W = 480, tMin = 12, tMax = 200, d = new Float32Array(tMax + 1);
+  const pitch = new Float32Array(frames), voic = new Float32Array(frames), maxR = Math.max(1e-6, ...rms);
+  for (let fI = 0; fI < frames; fI++) {
+    const s = Math.floor(fI * hop / D);
+    if (s + W + tMax >= ds.length || rms[fI] < maxR * 0.03) continue;
+    let run = 0; d[0] = 1;
+    for (let t = 1; t <= tMax; t++) {
+      let sum = 0; for (let j = 0; j < W; j++) { const q = ds[s + j] - ds[s + j + t]; sum += q * q; }
+      run += sum; d[t] = run > 0 ? sum * t / run : 1;
+    }
+    let best = -1;
+    for (let t = tMin; t < tMax; t++) if (d[t] < 0.2 && d[t] <= d[t + 1]) { best = t; break; }
+    if (best < 0) { let m = 1; for (let t = tMin; t < tMax; t++) if (d[t] < m) { m = d[t]; best = t; } if (m > 0.45) best = -1; }
+    if (best > 0) {
+      const a = d[best - 1], b = d[best], c = d[best + 1], den = a - 2 * b + c, off = den ? 0.5 * (a - c) / den : 0;
+      pitch[fI] = SR / D / (best + clamp(off, -1, 1)); voic[fI] = clamp(1 - d[best] / 0.45, 0, 1);
+    }
+  }
+  // concentration first: very pure, high tones (whistles, beeps) are measured by zero crossings,
+  // which also works above the 1 kHz limit of the YIN search
+  for (let i = 0; i < frames; i++) {
+    let s = 0, mx = 0; for (let b = 0; b < VOC_BANDS; b++) { const p = pow[i * VOC_BANDS + b]; s += p; if (p > mx) mx = p; }
+    const c = s > 0 ? mx / s : 0;
+    if (rms[i] > maxR * 0.03 && c > 0.3 && zcr[i] > 700 && (!pitch[i] || pitch[i] > 850 || Math.abs(zcr[i] / pitch[i] - 2) < 0.25)) { pitch[i] = zcr[i]; voic[i] = Math.max(voic[i], 0.8); }
+  }
+  // smooth pitch (median of 5) and fill unvoiced gaps by holding / interpolating neighbours
+  const med = new Float32Array(frames);
+  for (let i = 0; i < frames; i++) {
+    const w = []; for (let k = -2; k <= 2; k++) { const p = pitch[clamp(i + k, 0, frames - 1)]; if (p > 0) w.push(p); }
+    med[i] = pitch[i] > 0 && w.length ? w.sort((a, b) => a - b)[w.length >> 1] : 0;
+  }
+  const voicedIdx = []; for (let i = 0; i < frames; i++) if (med[i] > 0) voicedIdx.push(i);
+  const fallback = voicedIdx.length ? med[voicedIdx[voicedIdx.length >> 1]] : 220;
+  for (let i = 0, k = 0; i < frames; i++) {
+    if (med[i] > 0) continue;
+    while (k < voicedIdx.length && voicedIdx[k] < i) k++;
+    const a = voicedIdx[k - 1], b = voicedIdx[k];
+    med[i] = a == null && b == null ? fallback : a == null ? med[b] : b == null ? med[a] : med[a] + (med[b] - med[a]) * (i - a) / (b - a);
+  }
+  // centroid (brightness) and tonal concentration per frame
+  const cent = new Float32Array(frames), conc = new Float32Array(frames), hiE = new Float32Array(frames), lowE = new Float32Array(frames);
+  for (let i = 0; i < frames; i++) {
+    let s = 0, sw = 0, mx = 0, hi = 0, lo = 0;
+    for (let b = 0; b < VOC_BANDS; b++) { const p = pow[i * VOC_BANDS + b]; s += p; sw += p * cs[b]; if (p > mx) mx = p; if (cs[b] > 3500) hi += p; if (cs[b] < 250) lo += p; }
+    cent[i] = s > 0 ? sw / s : 1000; conc[i] = s > 0 ? mx / s : 0; hiE[i] = Math.sqrt(hi); lowE[i] = s > 0 ? lo / s : 0;
+  }
+  return { frames, dur: n0 / SR, pow, rms, maxR, pitch: med, voic, cent, conc, hiE, lowE };
+}
+// Resample a per-frame series to an evenly spaced curve (default 50 points per second)
+function toCurve(series, frames, dur, fn, round) {
+  const m = clamp(Math.round(dur * 50), 2, 500), out = new Array(m);
+  for (let i = 0; i < m; i++) {
+    const a = Math.floor(i / m * frames), b = Math.max(a + 1, Math.floor((i + 1) / m * frames));
+    let s = 0; for (let k = a; k < b && k < frames; k++) s += series[k];
+    const v = fn(s / Math.max(1, Math.min(b, frames) - a));
+    out[i] = Math.round(v * round) / round;
+  }
+  return out;
+}
+function rebuildLayers(A, mode) {
+  const { frames, dur } = A, active = [];
+  for (let i = 0; i < frames; i++) if (A.rms[i] > A.maxR * 0.05) active.push(i);
+  const voicedRatio = active.length ? active.filter((i) => A.voic[i] > 0.5).length / active.length : 0;
+  const tonal = active.length ? active.reduce((s, i) => s + (A.voic[i] > 0.5 ? A.conc[i] : 0), 0) / Math.max(1, active.filter((i) => A.voic[i] > 0.5).length) : 0;
+  if (mode === 'auto') mode = voicedRatio < 0.25 ? 'noise' : tonal > 0.4 ? 'tone' : 'voice';
+  const volC = toCurve(A.rms, frames, dur, (v) => Math.min(1, v / A.maxR), 1000);
+  const pitchC = toCurve(A.pitch, frames, dur, (v) => clamp(v, 30, 4000), 10);
+  const brightC = toCurve(A.cent, frames, dur, (v) => clamp(v * 2.2, 200, 16000), 1);
+  const maxHi = Math.max(1e-6, ...A.hiE);
+  const unv = new Float32Array(frames); for (let i = 0; i < frames; i++) unv[i] = A.hiE[i] / maxHi * (1 - A.voic[i]);
+  const unvC = toCurve(unv, frames, dur, (v) => Math.min(1, v), 1000);
+  const base = { delay: 0, attack: 0.003, dur: Math.round(dur * 1000) / 1000, decay: 0, id: uid() };
+  const layers = [];
+  if (mode === 'voice') {
+    const E = new Uint8Array(frames * VOC_BANDS), V = new Uint8Array(frames);
+    let pk = 0; for (const p of A.pow) if (p > pk) pk = p;
+    for (let i = 0; i < E.length; i++) { const db = 10 * Math.log10(A.pow[i] / pk + 1e-12); E[i] = db <= -VOC_DB ? 0 : Math.max(1, Math.round((db + VOC_DB) / VOC_DB * 255)); }
+    for (let i = 0; i < frames; i++) V[i] = A.rms[i] > A.maxR * 0.03 ? Math.round(A.voic[i] * 255) : 0;
+    layers.push({ ...layerDefaults(T_VOICE), ...base, type: T_VOICE, level: 90, carrier: 0,
+      voice: { frames, e: bytesToB64(E), v: bytesToB64(V) }, curves: { pitch: pitchC } });
+    if (Math.max(...unvC) > 0.15) layers.push({ ...layerDefaults(T_NOISE), ...base, id: uid(), type: T_NOISE, color: 0, ftype: 1, b0: 4500, b1: 4500, level: 30, curves: { vol: unvC } });
+  } else if (mode === 'tone') {
+    layers.push({ ...layerDefaults(T_SINE), ...base, type: T_SINE, level: 90, curves: { pitch: pitchC, vol: volC } });
+    if (Math.max(...unvC) > 0.2) layers.push({ ...layerDefaults(T_NOISE), ...base, id: uid(), type: T_NOISE, color: 1, ftype: 2, reso: 20, level: 40, curves: { vol: unvC, bright: brightC.map((v) => Math.round(v / 2)) } });
+  } else {
+    const avgC = active.reduce((s, i) => s + A.cent[i], 0) / Math.max(1, active.length);
+    layers.push({ ...layerDefaults(T_NOISE), ...base, type: T_NOISE, color: avgC > 3000 ? 0 : avgC > 800 ? 1 : 2, ftype: 0, width: 30, level: 90, curves: { vol: volC, bright: brightC } });
+    const early = active.filter((i) => i < 30), lowShare = early.length ? early.reduce((s, i) => s + A.lowE[i], 0) / early.length : 0;
+    if (lowShare > 0.25) layers.push({ ...layerDefaults(T_SINE), ...base, id: uid(), type: T_SINE, f0: 140, f1: 45, pcurve: -60, dur: Math.min(0.8, dur), decay: 80, level: 80 });
+  }
+  return { layers, mode };
+}
+// One-tap styles applied after rebuilding (all values stay editable)
+function applyStyle(layers, style) {
+  layers.forEach((L) => {
+    if (style === '16bit') { L.srate = 24000; L.crush = 12; if (L.type === T_VOICE) L.carrier = 0; }
+    if (style === '8bit') { L.srate = 11000; L.crush = 6; if (L.type === T_VOICE) L.carrier = 1; else if (L.type === T_SINE || L.type === T_TRI) L.type = T_SQR; }
+    if (style === 'robot') {
+      if (L.curves && L.curves.pitch) { const p = L.curves.pitch.slice().sort((a, b) => a - b), m = p[p.length >> 1]; L.f0 = L.f1 = Math.round(m); L.pcurve = 0; delete L.curves.pitch; }
+      if (L.type === T_VOICE) L.carrier = 0;
+      L.crush = 16; L.srate = 48000;
+    }
+  });
+  return layers;
 }
 
 /* =====================================================================
@@ -2145,11 +2374,12 @@ function pickSection(buf, name) {
 /* ---------- Recording ---------- */
 let rec = null;
 $('recBtn').addEventListener('click', startRecording);
-async function startRecording() {
-  if (!navigator.mediaDevices || !window.MediaRecorder) { alert('Recording is not supported in this browser.'); return; }
+// Records from the microphone; resolves with a decoded buffer, or null if cancelled. maxSec stops automatically.
+async function recordAudio(maxSec) {
+  if (!navigator.mediaDevices || !window.MediaRecorder) { alert('Recording is not supported in this browser.'); return null; }
   let stream;
   try { stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: settings.micNs, autoGainControl: false } }); }
-  catch (e) { alert('Microphone access was denied or no microphone is available.'); return; }
+  catch (e) { alert('Microphone access was denied or no microphone is available.'); return null; }
   stopPlayback();
   const ctx = getCtx(), an = ctx.createAnalyser(); an.fftSize = 1024;
   const node = ctx.createMediaStreamSource(stream); node.connect(an);
@@ -2157,6 +2387,7 @@ async function startRecording() {
   mr.ondataavailable = (e) => e.data.size && chunks.push(e.data);
   rec = { stream, mr, chunks, t0: performance.now(), an, node, cancel: false };
   mr.start(200);
+  $('recLimit').textContent = maxSec ? 'Stops automatically after ' + maxSec + ' s' : '';
   $('recModal').hidden = false;
   const data = new Float32Array(an.fftSize);
   const loop = () => {
@@ -2165,22 +2396,27 @@ async function startRecording() {
     $('recTime').textContent = m + ':' + (t - m * 60).toFixed(1).padStart(4, '0');
     an.getFloatTimeDomainData(data); let pk = 0; for (const v of data) pk = Math.max(pk, Math.abs(v));
     $('recMeter').style.width = Math.min(100, Math.sqrt(pk) * 100) + '%';
+    if (maxSec && t >= maxSec && rec.mr.state === 'recording') rec.mr.stop();
     requestAnimationFrame(loop);
   };
   loop();
-  mr.onstop = async () => {
-    const r = rec; rec = null; $('recModal').hidden = true;
-    r.stream.getTracks().forEach((t) => t.stop()); r.node.disconnect();
-    if (r.cancel || !r.chunks.length) return;
-    try {
-      const buf = await decodeBlob(new Blob(r.chunks, { type: r.mr.mimeType }));
-      const name = 'Recording ' + (project.clips.filter((c) => /^Recording \d+$/.test(c.name)).length + 1);
-      const assetId = await storeAsset(encodeWav(buf, 16), name + '.wav', buf);
-      await addClipAndAdvance({ name, src: { kind: 'asset', assetId } });
-      showPanel('transform');
-      showStatus('Recorded — now pick a recipe to transform it');
-    } catch (e) { console.error(e); alert('The recording could not be processed.'); }
-  };
+  return new Promise((resolve) => {
+    mr.onstop = async () => {
+      const r = rec; rec = null; $('recModal').hidden = true;
+      r.stream.getTracks().forEach((t) => t.stop()); r.node.disconnect();
+      if (r.cancel || !r.chunks.length) return resolve(null);
+      try { resolve(await decodeBlob(new Blob(r.chunks, { type: r.mr.mimeType }))); }
+      catch (e) { console.error(e); alert('The recording could not be processed.'); resolve(null); }
+    };
+  });
+}
+async function startRecording() {
+  const buf = await recordAudio(0); if (!buf) return;
+  const name = 'Recording ' + (project.clips.filter((c) => /^Recording \d+$/.test(c.name)).length + 1);
+  const assetId = await storeAsset(encodeWav(buf, 16), name + '.wav', buf);
+  await addClipAndAdvance({ name, src: { kind: 'asset', assetId } });
+  showPanel('transform');
+  showStatus('Recorded — now pick a recipe to transform it');
 }
 $('recStop').addEventListener('click', () => rec && rec.mr.stop());
 $('recCancel').addEventListener('click', () => { if (rec) { rec.cancel = true; rec.mr.stop(); } });
@@ -2240,7 +2476,7 @@ $('newSoundBtn').addEventListener('click', () => openWorkshop(newDesign('My soun
    undo/redo, a mix wave with playhead and per-layer waves.
    ===================================================================== */
 const ws = { design: null, clipId: null, undo: [], redo: [], dirty: false, openLayers: new Set(), openSecs: new Set(), dials: [],
-  pos: 0, play: null, relView: new Set(), npView: {}, kbOct: 4, pinned: false };
+  pos: 0, play: null, relView: new Set(), npView: {}, kbOct: 4, pinned: false, curveSel: {}, ref: null, refName: '' };
 const wsLayers = () => curLayers(ws.design);
 const layerCache = new Map();
 function fillWsStart() {
@@ -2250,7 +2486,7 @@ function fillWsStart() {
 }
 function openWorkshop(design, clipId) {
   stopPlayback();
-  ws.design = design; ws.clipId = clipId; ws.undo = []; ws.redo = []; ws.dirty = false; ws.pos = 0;
+  ws.design = design; ws.clipId = clipId; ws.undo = []; ws.redo = []; ws.dirty = false; ws.pos = 0; ws.ref = null; ws.curveSel = {};
   ws.design.variants.forEach(withIds);
   ws.openLayers = new Set([wsLayers()[0]?.id]); ws.openSecs = new Set(); ws.relView = new Set();
   $('wsUse').textContent = clipId ? 'Update clip' : 'Add to track';
@@ -2362,7 +2598,8 @@ function wsDrawLayerWaves() {
       const h = Math.max(mx > 0 ? 0.5 : 0, (mx / pk) * (H / 2 - 2));
       g.fillRect(x, H / 2 - h, 1, h * 2);
     }
-    el.querySelector('.layer-wave small').textContent = rel ? 'in the mix · ' + total.toFixed(2) + ' s' : 'layer only · ' + ((n - start) / SR).toFixed(2) + ' s';
+    el.querySelector('.layer-wave small').textContent = (rel ? 'in the mix · ' + total.toFixed(2) + ' s' : 'layer only · ' + ((n - start) / SR).toFixed(2) + ' s') + (L.curves && !rel && curveKinds(L).length ? ' · drag to reshape the ' + CURVE_NAMES[ws.curveSel[L.id] || curveKinds(L)[0]].toLowerCase() + ' curve' : '');
+    drawCurve(el, L);
   });
 }
 function wsDrawHeads() {
@@ -2403,6 +2640,7 @@ function renderWorkshop() {
   wsLayers().forEach((L, li) => box.appendChild(layerCard(L, li)));
   $('wsAddLayer').disabled = wsLayers().length >= MAX_LAYERS;
   $('wsAddLayer').textContent = wsLayers().length >= MAX_LAYERS ? 'Maximum of ' + MAX_LAYERS + ' layers reached' : '＋ Add layer';
+  $('wsOrig').hidden = !ws.ref;
   wsUndoButtons(); wsPlayButtons(); drawWsWave();
 }
 function layerCard(L, li) {
@@ -2411,12 +2649,14 @@ function layerCard(L, li) {
   el.innerHTML = `<div class="layer-head"><input type="checkbox" ${L.on ? 'checked' : ''} title="Layer on / off">
     <div class="title"><b>Layer ${li + 1} ${open ? '▾' : '▸'}</b><small></small></div>
     <button data-a="solo" title="Play only this layer">▶</button><button data-a="dup" title="Duplicate layer">⧉</button><button data-a="del" title="Remove layer">✕</button></div>
-    <div class="layer-wave" title="Tap to switch view"><canvas></canvas><div class="layer-ph" hidden></div><small></small></div>
+    <div class="curve-tabs"></div>
+    <div class="layer-wave" title="Tap to switch view"><canvas></canvas><canvas class="curve-cv"></canvas><div class="layer-ph" hidden></div><small></small></div>
 `;
   el.querySelector('.title small').textContent = layerSummary(L);
   el.querySelector('input').addEventListener('change', (e) => { wsPush(); L.on = e.target.checked; renderWorkshop(); autoPlay(); });
   el.querySelector('.title').addEventListener('click', () => { open ? ws.openLayers.delete(L.id) : ws.openLayers.add(L.id); renderWorkshop(); });
-  el.querySelector('.layer-wave').addEventListener('click', () => { ws.relView.has(L.id) ? ws.relView.delete(L.id) : ws.relView.add(L.id); wsDrawLayerWaves(); wsDrawHeads(); });
+  bindLayerWave(el, L, li);
+  buildCurveTabs(el, L, li);
   el.querySelectorAll('.layer-head button').forEach((b) => b.addEventListener('click', () => {
     const a = b.dataset.a, layers = wsLayers();
     if (a === 'solo') { if (ws.play && ws.play.kind === 'layer' && ws.play.li === li) stopPlayback(); else wsPlayLayer(li); return; }
@@ -2442,6 +2682,8 @@ function layerCard(L, li) {
       const dc = document.createElement('div'); dc.className = 'sec-body'; s.appendChild(dc);
       if (!defs.length && !(sec.id === 'pitch' && L.type === T_NOTES)) dc.innerHTML = '<p class="hint">Noise has no pitch — shape it with Brightness instead.</p>';
       else if (defs.length) ws.dials.push(makeLayerDials(dc, defs, L, li, el, h));
+      const ck = { pitch: 'pitch', volume: 'vol', bright: 'bright' }[sec.id];
+      if (ck && L.curves && L.curves[ck] && L.type !== T_NOTES) dc.appendChild(curveNote(L, li, ck));
       if (sec.id === 'pitch' && L.type === T_NOTES) dc.appendChild(notePicker(L, li));
     }
     body.appendChild(s);
@@ -2467,9 +2709,9 @@ function secSummary(id, L) {
   const f = (k, u) => fmtVal({ u }, L[k]);
   switch (id) {
     case 'source': return L.type === T_NOTES || L.type === T_NOISE ? layerSummary(L) : SRC_TYPES[L.type];
-    case 'pitch': return L.type === T_NOISE ? '—' : L.type === T_NOTES ? (L.notes && L.notes.length ? L.notes.map(midiName).join(' ') : f('note', 'note')) + (L.glide ? ' · glide ' + f('glide', 'st') : '') : f('f0', 'Hz') + ' → ' + f('f1', 'Hz') + ' Hz';
-    case 'volume': return L.level + '% · ' + f('dur', 's') + (L.delay ? ' · at ' + f('delay', 's') : '') + (L.decay ? ' · fade ' + L.decay + '%' : ' · no fade');
-    case 'bright': return L.ftype === 0 && L.b0 >= 17000 && L.b1 >= 17000 ? 'open' : ['LP', 'HP', 'BP'][L.ftype] + ' ' + f('b0', 'Hz') + ' → ' + f('b1', 'Hz');
+    case 'pitch': return L.type === T_NOISE ? '—' : L.curves && L.curves.pitch && L.type !== T_NOTES ? 'curve' + (L.pshift ? ' · ' + f('pshift', 'st') + ' st' : '') : L.type === T_NOTES ? (L.notes && L.notes.length ? L.notes.map(midiName).join(' ') : f('note', 'note')) + (L.glide ? ' · glide ' + f('glide', 'st') : '') : f('f0', 'Hz') + ' → ' + f('f1', 'Hz') + ' Hz';
+    case 'volume': return L.level + '% · ' + f('dur', 's') + (L.delay ? ' · at ' + f('delay', 's') : '') + (L.curves && L.curves.vol ? ' · curve' : L.decay ? ' · fade ' + L.decay + '%' : ' · no fade');
+    case 'bright': return L.curves && L.curves.bright ? ['LP', 'HP', 'BP'][L.ftype] + ' curve' + (L.bshift ? ' · ' + f('bshift', 'st') + ' st' : '') : L.ftype === 0 && L.b0 >= 17000 && L.b1 >= 17000 ? 'open' : ['LP', 'HP', 'BP'][L.ftype] + ' ' + f('b0', 'Hz') + ' → ' + f('b1', 'Hz');
     case 'move': return [L.vib ? 'vibrato' : '', L.pulse ? 'pulse' : '', L.pan0 !== L.pan1 ? 'moves' : '', L.width ? 'wide' : ''].filter(Boolean).join(' · ') || 'still';
     case 'char': return [L.drive ? 'drive ' + L.drive + '%' : '', L.crush < 16 ? L.crush + ' bit' : ''].filter(Boolean).join(' · ') || 'clean';
   }
@@ -2541,6 +2783,130 @@ function notePicker(L, li) {
   }
   return box;
 }
+/* ---------- Curves on the layer wave: tap = switch view, drag = reshape ---------- */
+const CURVE_NAMES = { pitch: 'Pitch', vol: 'Volume', bright: 'Brightness' };
+const CURVE_RANGE = { pitch: [40, 4000, true], vol: [0, 1, false], bright: [100, 16000, true] };
+function curveKinds(L) { return L.curves && L.type !== T_NOTES ? ['pitch', 'vol', 'bright'].filter((k) => L.curves[k]) : []; }
+function buildCurveTabs(el, L, li) {
+  const box = el.querySelector('.curve-tabs'), kinds = curveKinds(L);
+  if (!kinds.length) { box.remove(); return; }
+  if (!kinds.includes(ws.curveSel[L.id])) ws.curveSel[L.id] = kinds[0];
+  kinds.forEach((k) => {
+    const b = document.createElement('button'); b.className = 'choice' + (ws.curveSel[L.id] === k ? ' active' : ''); b.textContent = CURVE_NAMES[k] + ' curve';
+    b.addEventListener('click', () => { ws.curveSel[L.id] = k; renderWorkshop(); });
+    box.appendChild(b);
+  });
+}
+const toY = (k, v, H) => { const [a, b, lg] = CURVE_RANGE[k]; const n = lg ? Math.log(Math.max(a, v) / a) / Math.log(b / a) : (v - a) / (b - a); return H - 3 - clamp(n, 0, 1) * (H - 6); };
+const fromY = (k, y, H) => { const [a, b, lg] = CURVE_RANGE[k], n = clamp((H - 3 - y) / (H - 6), 0, 1); return lg ? a * Math.pow(b / a, n) : a + n * (b - a); };
+function drawCurve(el, L) {
+  const cv = el.querySelector('.curve-cv'); if (!cv) return;
+  const W = cv.clientWidth || 300, H = 36, dpr = window.devicePixelRatio || 1;
+  cv.width = Math.round(W * dpr); cv.height = Math.round(H * dpr);
+  const g = cv.getContext('2d'); g.setTransform(dpr, 0, 0, dpr, 0, 0); g.clearRect(0, 0, W, H);
+  const k = ws.curveSel[L.id]; if (!k || !L.curves || !L.curves[k] || ws.relView.has(L.id)) return;
+  const c = L.curves[k]; g.strokeStyle = cssVar('--text'); g.lineWidth = 1.5; g.beginPath();
+  c.forEach((v, i) => { const x = i / (c.length - 1) * W, y = toY(k, v, H); i ? g.lineTo(x, y) : g.moveTo(x, y); });
+  g.stroke();
+}
+function bindLayerWave(el, L, li) {
+  const wv = el.querySelector('.layer-wave'); let d = null;
+  wv.addEventListener('pointerdown', (e) => { d = { x: e.clientX, y: e.clientY, moved: false, snap: null }; wv.setPointerCapture(e.pointerId); });
+  wv.addEventListener('pointermove', (e) => {
+    if (!d) return;
+    const k = ws.curveSel[L.id];
+    if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 5) return;
+    if (!k || !L.curves || !L.curves[k] || ws.relView.has(L.id)) return;
+    if (!d.moved) { d.moved = true; d.snap = wsSnap(); }
+    const r = wv.querySelector('.curve-cv').getBoundingClientRect(), c = L.curves[k];
+    const u = clamp((e.clientX - r.left) / r.width, 0, 1), target = fromY(k, e.clientY - r.top, 36), sig = 0.04;
+    for (let i = 0; i < c.length; i++) {
+      const w = Math.exp(-Math.pow(i / (c.length - 1) - u, 2) / (2 * sig * sig));
+      if (w > 0.01) c[i] = Math.round((c[i] * (1 - w) + target * w) * (k === 'vol' ? 1000 : 10)) / (k === 'vol' ? 1000 : 10);
+    }
+    drawCurve(el, L);
+  });
+  const end = () => {
+    if (!d) return;
+    if (d.moved) { wsPush(d.snap); layerCache.clear(); lastRender.key = ''; drawWsWave(); autoPlay(li); }
+    else { ws.relView.has(L.id) ? ws.relView.delete(L.id) : ws.relView.add(L.id); wsDrawLayerWaves(); wsDrawHeads(); }
+    d = null;
+  };
+  wv.addEventListener('pointerup', end); wv.addEventListener('pointercancel', end);
+}
+function curveNote(L, li, k) {
+  const p = document.createElement('div'); p.className = 'curve-note';
+  p.innerHTML = '<span></span><button type="button">Remove curve</button>';
+  p.querySelector('span').textContent = 'Follows the measured ' + CURVE_NAMES[k].toLowerCase() + ' curve — reshape it by dragging on the layer wave.';
+  p.querySelector('button').addEventListener('click', () => {
+    wsPush();
+    const c = L.curves[k];
+    if (k === 'pitch') { L.f0 = Math.round(c[0] * Math.pow(2, L.pshift / 12)); L.f1 = Math.round(c[c.length - 1] * Math.pow(2, L.pshift / 12)); L.pcurve = 0; }
+    if (k === 'bright') { L.b0 = Math.round(c[0] * Math.pow(2, L.bshift / 12)); L.b1 = Math.round(c[c.length - 1] * Math.pow(2, L.bshift / 12)); L.bcurve = 0; }
+    delete L.curves[k]; if (!curveKinds(L).length && L.type !== T_VOICE) L.curves = null;
+    renderWorkshop(); autoPlay(li);
+  });
+  return p;
+}
+
+/* ---------- Rebuild from audio ---------- */
+let rbSrc = null, rbMode = 'auto', rbStyle = 'natural';
+function openRebuild() {
+  $('rbClip').disabled = !selClip();
+  $('rbSel').disabled = !selection;
+  rbSetSrc(ws.ref, ws.refName);
+  openModal('rebuildModal');
+}
+function rbSetSrc(buf, name) {
+  rbSrc = buf;
+  $('rbGo').disabled = !buf; $('rbPlay').disabled = !buf;
+  $('rbSrcInfo').textContent = buf ? name + ' · ' + (bufLen(buf) / SR).toFixed(2) + ' s' + (bufLen(buf) / SR > REBUILD_MAX ? ' (only the first ' + REBUILD_MAX + ' s are used)' : '') : 'No audio chosen yet.';
+  if (buf) ws.refName = name;
+}
+async function rbFromBuffer(buf, name) {
+  if (bufLen(buf) / SR > REBUILD_MAX) {
+    const r = await pickSection(buf, name + ' — pick up to ' + REBUILD_MAX + ' s');
+    if (r === false) return;
+    if (r) buf = sliceBuf(buf, r.a, Math.min(r.b, r.a + REBUILD_MAX));
+  }
+  rbSetSrc(buf, name);
+}
+$('wsRebuild').addEventListener('click', openRebuild);
+$('rbFile').addEventListener('click', () => $('rbFileInput').click());
+$('rbFileInput').addEventListener('change', async (e) => {
+  const f = e.target.files[0]; e.target.value = ''; if (!f) return;
+  showStatus('Reading ' + f.name + '…', 0);
+  try { const b = await decodeBlob(f); hideStatus(); await rbFromBuffer(b, f.name.replace(/\.[^.]+$/, '')); }
+  catch (err) { hideStatus(); alert(`Couldn't read the sound of "${f.name}".`); }
+});
+$('rbMic').addEventListener('click', async () => { const b = await recordAudio(REBUILD_MAX); if (b) rbSetSrc(trimTailSilence(b, 0.001), 'Recording'); });
+$('rbClip').addEventListener('click', async () => { const c = selClip(); if (!c) return; await renderClip(c); const t = clipBuf(c); await rbFromBuffer({ L: t.L.slice(), R: t.R.slice() }, c.name); });
+$('rbSel').addEventListener('click', async () => { if (!selection) return; await renderAll(); await rbFromBuffer(mixRange(selection.a, selection.b), 'Timeline selection'); });
+$('rbPlay').addEventListener('click', () => rbSrc && playBuf(sliceBuf(rbSrc, 0, Math.min(REBUILD_MAX, bufLen(rbSrc) / SR))));
+['rbMode', 'rbStyle'].forEach((id) => $(id).addEventListener('click', (e) => {
+  const b = e.target.closest('button'); if (!b) return;
+  if (id === 'rbMode') rbMode = b.dataset.v; else rbStyle = b.dataset.v;
+  $(id).querySelectorAll('button').forEach((x) => x.classList.toggle('active', x === b));
+}));
+$('rbGo').addEventListener('click', async () => {
+  if (!rbSrc) return;
+  showStatus('Analysing…', 0); await new Promise((r) => setTimeout(r, 30));
+  let res;
+  try { res = rebuildLayers(analyseAudio(rbSrc), rbMode); } catch (err) { console.error(err); hideStatus(); alert('The analysis failed for this sound.'); return; }
+  applyStyle(res.layers, rbStyle);
+  stopPlayback(); wsPush();
+  const d = ws.design, fresh = d.variants.length === 1 && wsLayers().length === 1 && wsLayers()[0].type === T_SINE && !wsLayers()[0].curves;
+  if (fresh) d.variants[0] = res.layers;
+  else if (d.variants.length < 8) { d.variants.push(res.layers); d.active = d.variants.length - 1; }
+  else d.variants[d.active] = res.layers;
+  if (fresh || /^My sound/.test(d.name)) d.name = ws.refName === 'Recording' ? 'Rebuilt recording' : 'Rebuilt ' + ws.refName;
+  ws.ref = sliceBuf(rbSrc, 0, Math.min(REBUILD_MAX, bufLen(rbSrc) / SR));
+  ws.openLayers = new Set([res.layers[0].id]); ws.pos = 0;
+  closeModal('rebuildModal'); hideStatus(); renderWorkshop(); wsPlayMix(0);
+  showStatus('Rebuilt as ' + { voice: 'Voice', tone: 'Tone', noise: 'Noise' }[res.mode] + (fresh ? '' : ' — in variant ' + String.fromCharCode(65 + d.active)), 3500);
+});
+$('wsOrig').addEventListener('click', () => { if (ws.ref) { stopPlayback(); playBuf(ws.ref); } });
+
 function redrawDials() { ws.dials.forEach((d) => d.draw()); if (trDials) trDials.draw(); }
 
 $('wsName').addEventListener('change', () => { wsPush(); ws.design.name = $('wsName').value.trim() || 'Sound'; });

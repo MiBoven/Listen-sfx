@@ -33,6 +33,19 @@ Listen is a browser app for making cinematic sound effects fast, without digging
 - **Variants**: copy the sound as variant B, C … change it and tap the letters to compare.
 - Start from any preset or from a simple sine layer. **Add to track**, or **Update clip** when the Workshop was opened from a clip (*Edit in Workshop*).
 
+### Rebuild from audio
+- In the Sound Workshop, **🎙 Rebuild from audio** analyses a sound (up to 10 s) and rebuilds it with layers you can keep changing. The source can be a file (audio or video), a microphone recording, the selected clip or the timeline selection. Longer sources first open the section picker.
+- **Rebuild as**:
+  - **Auto** picks one of the three modes below.
+  - **Voice** is for speech and singing. It creates a *Voice* layer that keeps the words understandable, plus a noise layer for S, T and H sounds.
+  - **Tone** is for whistles, beeps and melodies.
+  - **Noise** is for hits, whooshes and wind.
+- **Style** is applied right away and stays editable: *Natural*, *16-bit* (24 kHz, 12 bit), *8-bit* (11 kHz, 6 bit, square wave voice) or *Robot* (monotone pitch).
+- The result is added as a **new variant**, so the current sound is kept. **Orig** in the mix bar plays the original for comparison (only during this Workshop session).
+- **Curves**: rebuilt layers follow measured **pitch**, **volume** and **brightness** curves instead of a simple start → end. The curve is drawn over the layer wave; choose it with the curve buttons and **drag on the wave to reshape it**. *Pitch shift* and *Brightness shift* move a whole curve, and *Remove curve* turns it back into a normal start → end setting.
+- **Voice source**: stores how the timbre of the voice changes over time (a vocoder, 18 bands, 100 frames per second) instead of the audio itself. You choose what the voice is made of: *Saw* (clear robot), *Square* (8-bit console), *Thin pulse*, *Noise* (whisper) or *Sine*. *Formant* makes the character bigger or smaller without changing the pitch, and *Breath* controls S/T/H sounds. Changing the layer *Length* speeds the voice up or slows it down without changing its pitch.
+- **Sample rate** (Character section) is new for every layer: lower values give the grainy sound of old consoles.
+
 ### My Sounds
 - A library shared by **all projects**: save sounds from the Workshop or any clip (*Save to My Sounds*, effect chain and trim included).
 - Play, add to the track, rename or delete saved sounds.
@@ -78,7 +91,7 @@ All sounds are synthesized sample by sample in plain JavaScript at 48 kHz, and n
 
 source (oscillator / noise / instrument notes) → pitch curve and vibrato → state-variable filter → envelope and pulse → drive and bit reduction → panning
 
-The layers are then mixed and normalized. The instruments are synthesized: E-piano as 2-operator FM, Bell as inharmonic partials, Pluck as a Karplus-Strong string, Organ as drawbar harmonics, Pad as detuned saws, Chip as a square wave. Each layer uses a seeded random generator, so a clip stores only its *recipe* (layers, variants, seed). This keeps projects tiny and lets every sound be reopened in the Workshop later.
+The layers are then mixed and normalized. The instruments are synthesized: E-piano as 2-operator FM, Bell as inharmonic partials, Pluck as a Karplus-Strong string, Organ as drawbar harmonics, Pad as detuned saws, Chip as a square wave. Rebuilding uses a YIN pitch tracker (plus zero-crossing measurement for high pure tones), per-frame loudness, spectral centroid and 18 band levels; the Voice source resynthesizes these bands with a band-normalized channel vocoder. Each layer uses a seeded random generator, so a clip stores only its *recipe* (layers, variants, seed). This keeps projects tiny and lets every sound be reopened in the Workshop later.
 
 Effect chains are re-rendered from the original source whenever a step changes, and rendered results are cached. Pitch and Stretch use a WSOLA time-stretcher. Reverb runs through a generated impulse response in an `OfflineAudioContext`. Imported and recorded audio is decoded with `decodeAudioData` and stored as a blob in IndexedDB (recordings and trimmed or video sources as WAV). Projects and *My Sounds* are stored there as well. WAV encoding is built in, and MP3 encoding uses the vendored [lamejs](https://github.com/zhuker/lamejs).
 

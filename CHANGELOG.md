@@ -1,5 +1,14 @@
 # Changelog
 
+### 0.5.0 — 2026-12-02 — Rebuild from audio
+- New "Rebuild from audio" in the Sound Workshop: analyses up to 10 s from a file, the microphone, the selected clip or the timeline selection and rebuilds it with editable layers
+- Modes Auto / Voice / Tone / Noise and one-tap styles Natural / 16-bit / 8-bit / Robot
+- Result is added as a new variant; "Orig" plays the original for comparison
+- Layers can follow pitch, volume and brightness curves; curves are drawn on the layer wave and reshaped by dragging, with shift controls and "Remove curve"
+- New Voice source (vocoder) for rebuilt speech with selectable voice sound, formant shift and breath
+- New "Sample rate" control in Character for retro console sound
+- Fixed: recording and section picker could open behind another dialog
+
 ### 0.4.0 — 2026-11-29 — Multiple tracks
 - Up to 8 tracks with colored, numbered heads (switchable in Settings); older projects open with everything on Track 1
 - Active track: new clips land on the track you tapped last
