@@ -4,6 +4,6 @@
   "tagline": "With G you get some fairy glisten",
   "description": "Browser-Studio für cinematische Soundeffekte: Presets (8-Bit, Sci-Fi, Fantasy, Horror u.a.), ein Sound Workshop mit Layer-Synthese, Rebuild-from-Audio, Effektketten (Magic Transform), Chord Glide (gleitende Akkorde), eine Loop Station mit Piano Roll und ein Mehrspur-Timeline-Editor mit MP3/WAV-Export.",
   "icon": "/android-chrome-192x192.png",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "tags": ["audio", "synth", "soundeffekte"]
 }

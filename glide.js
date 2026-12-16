@@ -268,11 +268,13 @@ function glNoteBuf(sound, m) { // short preview while dragging a note
 const gl = { data: null, clipId: null, plan: null, buf: null, key: '', pos: 0, play: null, drag: null, dirty: false, undo: [], redo: [], typing: false };
 const glKey = () => JSON.stringify([gl.data.chords, gl.data.sound, gl.data.sec, gl.data.glide, gl.data.fan, gl.data.fanChord, gl.data.from, gl.data.end, gl.data.loop, gl.data.space, gl.data.edits]);
 
-function openGlide(data, clipId) {
+// part: opened from a Chord glide part of the Loop station { partId, bpm, beats, fit }: timing follows the loop
+function openGlide(data, clipId, part = null) {
   stopPlayback();
-  gl.data = { ...glNewData(), ...data }; gl.clipId = clipId; gl.pos = 0; gl.play = null; gl.dirty = false; gl.undo = []; gl.redo = [];
+  gl.data = { ...glNewData(), ...data }; gl.clipId = clipId; gl.part = part; gl.pos = 0; gl.play = null; gl.dirty = false; gl.undo = []; gl.redo = [];
   gl.data.edits ||= [];
-  $('glUse').textContent = clipId ? 'Update clip' : 'Add to track';
+  $('glUse').textContent = part ? 'Update loop part' : clipId ? 'Update clip' : 'Add to track';
+  $('glLoopAdd').hidden = !!part;
   $('glIdeas').innerHTML = GL_IDEAS.map(([n], i) => `<button class="chip" data-i="${i}">${n}</button>`).join('') + '<button class="chip" data-i="r">🎲 Random</button>';
   $('glide').hidden = false; document.body.classList.add('ws-open'); $('glide').scrollTop = 0;
   navOpenTool('glide');
@@ -311,11 +313,18 @@ function glSegments() {
   set('glEnd', GL_ENDS.map((e) => e[0]), D.end || 0);
   set('glSpace', GL_SPACES.map((s) => s[0]), D.space);
   $('glStartBox').hidden = $('glEndBox').hidden = !!D.loop;
+  $('glTimeBox').hidden = $('glTimeBox2').hidden = !!gl.part;
+  $('glPartHint').hidden = !gl.part;
+  if (gl.part) $('glPartHint').textContent = `Part of the Loop station: tempo (${gl.part.bpm} BPM) and chord length come from there, and the last chord glides back into the first.`;
   $('glFromRow').hidden = !D.fan;
   $('glFrom').placeholder = D.fanChord ? 'A chord, e.g. Am or F#7' : 'Auto (an octave above), or e.g. C6';
-  $('glLoopHint').hidden = !D.loop;
+  $('glLoopHint').hidden = !D.loop || !!gl.part;
 }
 function glRefresh() {
+  if (gl.part) { // chords spread over the loop (or a fixed length per chord), always looping
+    const n = Math.max(1, glPlan({ ...gl.data, loop: true }).chords.length), Q = gl.part;
+    Object.assign(gl.data, { loop: true, fan: false, sec: (Q.fit ? Q.fit : Q.beats / n) * 60 / Q.bpm });
+  }
   gl.plan = glPlan(gl.data);
   const P = gl.plan, warn = [];
   if (P.bad.length) warn.push('not understood: ' + P.bad.join(' '));
@@ -553,11 +562,19 @@ function glRandom() {
   $('glUse').addEventListener('click', async () => {
     gl.data.name = $('glName').value.trim() || 'Chord glide';
     const src = { kind: 'glide', glide: deepCopy(gl.data) };
-    if (gl.clipId && getClip(gl.clipId)) {
+    if (gl.part) {
+      const ok = lpUpdateGlide(gl.part.partId, deepCopy(gl.data));
+      navCloseTool('glide', true); showStatus(ok ? 'Loop part updated' : 'The loop part no longer exists');
+    } else if (gl.clipId && getClip(gl.clipId)) {
       const c = getClip(gl.clipId); pushHistory();
       c.src = src; c.name = gl.data.name; c.trim = { a: 0, b: null };
       navCloseTool('glide', true); commit(); showStatus('Clip updated');
     } else { navCloseTool('glide', true); await addClipAndAdvance({ name: gl.data.name, src }); showStatus('Added to the track'); }
+  });
+  $('glLoopAdd').addEventListener('click', () => {
+    gl.data.name = $('glName').value.trim() || 'Chord glide';
+    if (!lpAddGlidePart(deepCopy(gl.data))) return;
+    navCloseTool('glide', true); setProjectMode('loop'); showStatus('Added to the Loop station, fitted to its tempo');
   });
   $('glSave').addEventListener('click', async () => {
     const name = await askText('Save to My Sounds', $('glName').value.trim() || 'Chord glide'); if (!name) return;

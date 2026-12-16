@@ -1,5 +1,12 @@
 # Changelog
 
+### 0.8.0 — 2026-12-16 — Sounds and chord glides in the Loop station
+- New part type "Sound": any preset, Workshop sound, My Sounds item or clip plays on the notes like a sampler (C4 = original pitch), whole sound or note length
+- New part type "Chord glide": chords fitted to the loop's tempo (spread over the loop or ½ / 1 / 2 bars per chord), shown as glowing lines with chord names
+- "Edit in Workshop" / "Edit chords" on a part, with "Update loop part" to bring changes back
+- "＋ Loop" in the Sound Workshop and Chord Glide adds the sound as a new Loop station part
+- Audio used by loop parts is kept when a project is cleaned up and copied when it is duplicated
+
 ### 0.7.0 — 2026-12-16 — Loop station and home page
 - New home page: new project, start from an audio/video file (drag and drop) or a recording, and the project list
 - Back button/gesture closes the Sound Workshop or Chord Glide, then goes from a project to the home page instead of leaving the app

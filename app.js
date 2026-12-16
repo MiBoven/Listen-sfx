@@ -5,7 +5,7 @@
    export. Everything runs client-side; no network requests.
    ===================================================================== */
 
-const APP_VERSION = '0.7.0';
+const APP_VERSION = '0.8.0';
 const SR = 48000;
 const $ = (id) => document.getElementById(id);
 
@@ -1628,7 +1628,7 @@ async function getSource(clip) {
   let b;
   if (clip.src.kind === 'design') b = renderDesign(curLayers(clip.src.design), clip.src.design.seed);
   else if (clip.src.kind === 'glide') b = await renderGlide(clip.src.glide);
-  else if (clip.src.kind === 'loop') b = lpRender(clip.src.loop, clip.src.reps);
+  else if (clip.src.kind === 'loop') b = await lpRender(clip.src.loop, clip.src.reps);
   else if (clip.src.kind === 'gen') b = generate(clip.src.engine, clip.src.params, clip.src.seed);
   else b = await loadAssetBuffer(clip.src.assetId);
   if (srcCache.size > 40) srcCache.delete(srcCache.keys().next().value);
@@ -1727,13 +1727,23 @@ async function openProject(p) {
   rendered.clear(); assetBuffers.clear(); assetMeta.clear();
   localStorage.setItem('listen-project', p.id);
   // drop assets no clip uses any more (history is empty now, so it's safe)
-  const used = new Set(p.clips.filter((c) => c.src.kind === 'asset').map((c) => c.src.assetId));
+  const used = new Set(); eachAssetSrc(p, (src) => used.add(src.assetId));
   const assets = await idb('assets', 'readonly', (s) => s.index('project').getAllKeys(p.id));
   for (const id of assets) if (!used.has(id)) await idb('assets', 'readwrite', (s) => s.delete(id));
   if (typeof lp !== 'undefined') Object.assign(lp, { vx: 0, vy: null, pos: 0, clipId: null, key: '', buf: null });
   refreshAll();
   if (!$('projectView').hidden) setProjectMode(project.mode || 'track');
   renderAll();
+}
+// Every audio source of a project: clips, and sounds used by Loop station parts (also inside loop clips).
+function eachAssetSrc(p, fn) {
+  const walk = (src) => {
+    if (!src) return;
+    if (src.kind === 'asset') fn(src);
+    else if (src.kind === 'loop') (src.loop.parts || []).forEach((pt) => walk(pt.sample && pt.sample.src));
+  };
+  p.clips.forEach((c) => walk(c.src));
+  if (p.loop) p.loop.parts.forEach((pt) => walk(pt.sample && pt.sample.src));
 }
 async function deleteProject(id) {
   const keys = await idb('assets', 'readonly', (s) => s.index('project').getAllKeys(id));
@@ -1745,7 +1755,7 @@ async function duplicateProject(id) {
   const copy = deepCopy(src); copy.id = uid(); copy.name = src.name + ' (copy)'; copy.created = copy.updated = Date.now();
   const assets = await idb('assets', 'readonly', (s) => s.index('project').getAll(id)), map = {};
   for (const a of assets) { const n = { ...a, id: uid(), projectId: copy.id }; map[a.id] = n.id; await idb('assets', 'readwrite', (s) => s.put(n)); }
-  copy.clips.forEach((c) => { if (c.src.kind === 'asset') c.src.assetId = map[c.src.assetId] || c.src.assetId; });
+  eachAssetSrc(copy, (s2) => { s2.assetId = map[s2.assetId] || s2.assetId; });
   await idb('projects', 'readwrite', (s) => s.put(copy));
 }
 
@@ -2500,12 +2510,14 @@ function fillWsStart() {
   THEMES.forEach((t, ti) => { h += `<optgroup label="${t.name}">` + t.presets.map((p, pi) => `<option value="${ti}:${pi}">${p.name}</option>`).join('') + '</optgroup>'; });
   $('wsStart').innerHTML = h;
 }
-function openWorkshop(design, clipId) {
+// partId: opened from a sound part of the Loop station ("Update loop part" writes it back there)
+function openWorkshop(design, clipId, partId = null) {
   stopPlayback();
-  ws.design = design; ws.clipId = clipId; ws.undo = []; ws.redo = []; ws.dirty = false; ws.pos = 0; ws.ref = null; ws.curveSel = {};
+  ws.design = design; ws.clipId = clipId; ws.partId = partId; ws.undo = []; ws.redo = []; ws.dirty = false; ws.pos = 0; ws.ref = null; ws.curveSel = {};
   ws.design.variants.forEach(withIds);
   ws.openLayers = new Set([wsLayers()[0]?.id]); ws.openSecs = new Set(); ws.relView = new Set();
-  $('wsUse').textContent = clipId ? 'Update clip' : 'Add to track';
+  $('wsUse').textContent = partId ? 'Update loop part' : clipId ? 'Update clip' : 'Add to track';
+  $('wsLoop').hidden = !!partId;
   $('workshop').hidden = false; document.body.classList.add('ws-open');
   $('workshop').scrollTop = 0;
   setAutoButtons();
@@ -2949,13 +2961,21 @@ $('wsAddLayer').addEventListener('click', () => {
 $('wsUse').addEventListener('click', async () => {
   ws.design.name = $('wsName').value.trim() || ws.design.name;
   const design = deepCopy(ws.design);
-  if (ws.clipId && getClip(ws.clipId)) {
+  if (ws.partId) {
+    const ok = lpUpdateSampleFromWorkshop(ws.partId, design);
+    navCloseTool('workshop', true); showStatus(ok ? 'Loop part updated' : 'The loop part no longer exists');
+  } else if (ws.clipId && getClip(ws.clipId)) {
     const c = getClip(ws.clipId); pushHistory();
     c.src = { kind: 'design', design }; c.name = design.name; c.trim = { a: 0, b: null };
     navCloseTool('workshop', true); commit(); showStatus('Clip updated');
   } else {
     navCloseTool('workshop', true); await addClipAndAdvance({ name: design.name, src: { kind: 'design', design } }); showStatus('Added to the track');
   }
+});
+$('wsLoop').addEventListener('click', () => {
+  ws.design.name = $('wsName').value.trim() || ws.design.name;
+  if (!lpAddSamplePart(deepCopy(ws.design))) return;
+  navCloseTool('workshop', true); setProjectMode('loop'); showStatus('Added to the Loop station — tap the grid to play it on more notes');
 });
 $('wsSave').addEventListener('click', async () => {
   const name = await askText('Save to My Sounds', $('wsName').value.trim() || ws.design.name); if (!name) return;
@@ -2974,7 +2994,7 @@ async function renderLibItem(item) {
   if (item.blob) { src = libBuffers.get(item.id) || await decodeBlob(item.blob); libBuffers.set(item.id, src); }
   else if (item.src.kind === 'design') src = renderDesign(curLayers(item.src.design), item.src.design.seed);
   else if (item.src.kind === 'glide') src = await renderGlide(item.src.glide);
-  else if (item.src.kind === 'loop') src = lpRender(item.src.loop, item.src.reps);
+  else if (item.src.kind === 'loop') src = await lpRender(item.src.loop, item.src.reps);
   else src = generate(item.src.engine, item.src.params, item.src.seed);
   let b = item.chain && item.chain.some((s) => s.on) ? await applyChain(src, item.chain) : src;
   if (item.trim && (item.trim.a || item.trim.b != null)) b = sliceBuf(b, item.trim.a || 0, item.trim.b ?? bufLen(b) / SR);

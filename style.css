@@ -415,3 +415,10 @@ code { font-size: 12px; }
 .lp-part-row input[type=range] { flex: 1; min-width: 60px; }
 button.icon.lp-txt { width: auto; padding: 0 9px; font-size: 12.5px; font-weight: 600; }
 .lp-reps { flex: 0 0 76px !important; }
+.lp-extra { margin-bottom: 8px; }
+.lp-extra-name { flex: 1; min-width: 0; font-size: 13.5px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lp-sub { display: flex; align-items: center; gap: 8px; margin-bottom: 8px; }
+.lp-sub .muted { white-space: nowrap; }
+#lpPickModal .proj button[data-a="play"] { width: 34px; }
+#glTimeBox .label-main, #glTimeBox2 .label-main { margin-top: 10px; margin-bottom: 4px; }
+.gl-part-hint { margin-top: 0; padding: 8px 10px; border-radius: 8px; background: var(--accent-soft); color: var(--text); }

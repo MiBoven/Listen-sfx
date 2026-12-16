@@ -95,6 +95,13 @@
   <div class="lp-roll"><canvas id="lpRoll"></canvas><canvas id="lpOver"></canvas></div>
   <p class="hint" id="lpHint"></p>
   <div class="chips lp-parts" id="lpParts"></div>
+  <div class="row lp-extra" id="lpExtra" hidden>
+    <span class="lp-extra-name" id="lpExtraName"></span>
+    <button class="icon sm lp-txt" id="lpChoose">Choose…</button>
+    <button class="icon sm lp-txt" id="lpEdit">Edit</button>
+  </div>
+  <div class="lp-sub" id="lpFitRow" hidden><span class="muted">Each chord lasts</span><div class="segment mini" id="lpFit"></div></div>
+  <div class="lp-sub" id="lpGateRow" hidden><span class="muted">Each note plays</span><div class="segment mini" id="lpGate"></div></div>
   <div class="row lp-part-row">
     <select id="lpSound" title="Sound of this part"></select>
     <input type="range" id="lpVol" min="0" max="100" title="Volume of this part">
@@ -275,6 +282,7 @@
     <button class="wide" id="wsAddLayer">＋ Add layer</button>
     <div class="btn-row ws-actions">
       <button id="wsSave">Save to My Sounds</button>
+      <button id="wsLoop" title="Add as a new part of the Loop station">＋ Loop</button>
       <button class="primary" id="wsUse">Add to track</button>
     </div>
   </div>
@@ -308,9 +316,12 @@
     </div>
     <div class="card gl-opts">
       <div class="label-main">Sound</div><div class="segment mini" id="glSound"></div>
-      <div class="label-main">Length per chord</div><div class="segment mini" id="glSec"></div>
+      <p class="hint gl-part-hint" id="glPartHint" hidden></p>
+      <div id="glTimeBox">
+        <div class="label-main">Length per chord</div><div class="segment mini" id="glSec"></div>
+      </div>
       <div class="label-main">Glide</div><div class="segment mini" id="glGlide"></div>
-      <div class="label-main">Loop</div><div class="segment mini" id="glLoop"></div>
+      <div id="glTimeBox2"><div class="label-main">Loop</div><div class="segment mini" id="glLoop"></div></div>
       <p class="hint" id="glLoopHint" hidden>The last chord glides back into the first, so the sound repeats without a gap. Preview plays it endlessly; on the track, duplicate the clip to repeat it.</p>
       <div id="glStartBox">
         <div class="label-main">Start</div><div class="segment mini" id="glFan"></div>
@@ -325,6 +336,7 @@
     </div>
     <div class="btn-row ws-actions">
       <button id="glSave">Save to My Sounds</button>
+      <button id="glLoopAdd" title="Add as a new part of the Loop station (fitted to its tempo)">＋ Loop</button>
       <button class="primary" id="glUse">Add to track</button>
     </div>
   </div>
@@ -487,6 +499,26 @@
       <button class="primary" id="rbGo">Rebuild</button>
     </div>
     <p class="hint">The result becomes a new variant, so your current sound stays as it is.</p>
+    <button class="close" data-close>Close</button>
+  </div>
+</div>
+
+<div class="modal-bg" id="lpPickModal" hidden>
+  <div class="modal">
+    <h2>Choose a sound</h2>
+    <p class="hint">It plays on every note of this part: C4 plays it as it is, higher or lower notes change its pitch.</p>
+    <div class="label-main">Presets</div>
+    <div class="row"><select id="lpPickTheme"></select><select id="lpPickPreset"></select></div>
+    <div class="btn-row">
+      <button id="lpPickPrev">▶</button>
+      <button id="lpPickEdit">Use and edit</button>
+      <button class="primary" id="lpPickUse">Use</button>
+    </div>
+    <button class="wide" id="lpPickNew">＋ New sound in the Sound Workshop</button>
+    <div class="label-main ws-label">My Sounds</div>
+    <div id="lpPickLib"></div>
+    <div class="label-main ws-label">Clips in this project</div>
+    <div id="lpPickClips"></div>
     <button class="close" data-close>Close</button>
   </div>
 </div>

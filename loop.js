@@ -2,7 +2,9 @@
 /* =====================================================================
    Listen — Loop Station
    A piano roll with bars and beats (like a DAW pattern editor). Up to
-   four parts (instruments or drums) play together in an endless loop.
+   four parts play together in an endless loop: instruments, drums, any
+   sound (Workshop sounds, My Sounds, clips) played on notes like a
+   sampler, or a Chord Glide fitted to the loop's tempo.
    The loop lives in the project (project.loop, part of undo/redo) and can
    be added to the track as a clip that repeats it 1–8 times.
    Uses helpers from app.js (renderNote, NOTE_TAIL, TRACK_COLORS, playback,
@@ -12,11 +14,16 @@
 const LP_SOUNDS = [
   { n: 'E-piano', inst: 0 }, { n: 'Bell', inst: 1 }, { n: 'Pluck', inst: 2 }, { n: 'Organ', inst: 3 }, { n: 'Pad', inst: 4 },
   { n: 'Chip', inst: 5 }, { n: 'Bass', kind: 'bass' }, { n: 'Slide lead', kind: 'slide' }, { n: 'Drums', kind: 'drums' },
+  { n: 'Sound (Workshop, My Sounds …)', kind: 'sample' }, { n: 'Chord glide', kind: 'glide' },
 ];
+const LP_SAMPLE = 9, LP_GLIDE = 10, LP_ROOT = 60; // a sound plays unchanged on C4
+const LP_FITS = [['Fit loop', 0], ['½ bar', 2], ['1 bar', 4], ['2 bars', 8]]; // beats per chord (0 = spread over the loop)
 const LP_DRUMS = [['Crash', 49], ['Open hat', 46], ['Closed hat', 42], ['Clap', 39], ['Snare', 38], ['Rim', 37], ['Tom', 45], ['Kick', 36]];
 const LP_BARS = [1, 2, 4, 8], LP_GRIDS = [[1, '¼'], [2, '⅛'], [4, '1/16']], LP_REPS = [1, 2, 4, 8];
 const LP_LO = 24, LP_HI = 96, LP_ROW = 14, LP_DROW = 30, LP_RULER = 22, LP_MAX_PARTS = 4;
-const lpIsDrums = (p) => LP_SOUNDS[p.sound].kind === 'drums';
+const lpKind = (p) => LP_SOUNDS[p.sound].kind || 'inst';
+const lpIsDrums = (p) => lpKind(p) === 'drums';
+const lpPartName = (p) => (lpKind(p) === 'sample' && p.sample ? p.sample.name : lpKind(p) === 'glide' ? 'Chord glide' : LP_SOUNDS[p.sound].n);
 
 function lpNewPart(sound) { return { id: uid(), sound, vol: 80, mute: false, notes: [] }; }
 function lpNew() { return { bpm: 100, bars: 2, grid: 4, parts: [lpNewPart(0)], active: 0 }; }
@@ -80,21 +87,72 @@ function lpSlide(notes, spb, n, L, R, amp) {
     L[i] += y; R[i] += y;
   }
 }
+// A part's sound as a buffer (rendered once and cached): any clip source, with its effects and trim.
+const lpSampleCache = new Map();
+async function lpSampleBuf(sm) {
+  const k = JSON.stringify(sm);
+  if (lpSampleCache.has(k)) return lpSampleCache.get(k);
+  let b = await getSource({ src: sm.src });
+  if (sm.chain && sm.chain.some((x) => x.on)) b = await applyChain(b, sm.chain);
+  if (sm.trim && (sm.trim.a || sm.trim.b != null)) b = sliceBuf(b, sm.trim.a || 0, sm.trim.b ?? bufLen(b) / SR);
+  if (lpSampleCache.size > 12) lpSampleCache.delete(lpSampleCache.keys().next().value);
+  lpSampleCache.set(k, b);
+  return b;
+}
+// Plays a sound at a note: other notes than C4 change its pitch (and length, like a sampler).
+// len = null plays it to the end, otherwise it stops with the note.
+function lpSampleNote(sb, m, len, off, L, R, amp) {
+  const rate = Math.pow(2, (m - LP_ROOT) / 12), srcN = bufLen(sb), full = Math.floor((srcN - 2) / rate);
+  const rel = Math.round(0.03 * SR), n = Math.min(len == null ? full : Math.min(full, len + rel), L.length - off);
+  for (let i = 0; i < n; i++) {
+    const pos = i * rate, j = pos | 0, f = pos - j;
+    const g = amp * (len != null && i > len ? 1 - (i - len) / rel : 1);
+    L[off + i] += (sb.L[j] + (sb.L[j + 1] - sb.L[j]) * f) * g;
+    R[off + i] += (sb.R[j] + (sb.R[j + 1] - sb.R[j]) * f) * g;
+  }
+}
+// The Chord Glide of a part, fitted to the loop: chords change on the beat, the last glides back into the first.
+function lpGlideData(D, p) {
+  const beats = D.bars * 4, n = Math.max(1, glPlan({ ...p.glide, loop: true }).chords.length);
+  const bpc = (p.fit || 0) === 0 ? beats / n : p.fit;
+  return { ...p.glide, sec: bpc * 60 / D.bpm, loop: true, fan: false };
+}
+const lpGlideCache = new Map();
+async function lpGlideBuf(G) {
+  const k = JSON.stringify(G);
+  if (!lpGlideCache.has(k)) { if (lpGlideCache.size > 8) lpGlideCache.delete(lpGlideCache.keys().next().value); lpGlideCache.set(k, await renderGlide(G)); }
+  return lpGlideCache.get(k);
+}
+
 // Renders the loop. seamless: one cycle that can loop without a gap (tails of the end wrap to the start);
 // otherwise `reps` cycles followed by the natural ring-out.
-function lpRender(D, reps = 1, seamless = false) {
+async function lpRender(D, reps = 1, seamless = false) {
   const spb = 60 / D.bpm, beats = D.bars * 4, cyc = Math.round(beats * spb * SR);
   const copies = seamless ? 2 : reps, n = cyc * copies + (seamless ? 0 : Math.round(2.5 * SR));
   const b = newBuf(n), rnd = mulberry32(4242);
   for (const p of D.parts) {
-    if (p.mute || !p.notes.length) continue;
     const S = LP_SOUNDS[p.sound], amp = (p.vol / 100) * 0.4, all = [];
+    if (p.mute) continue;
+    if (S.kind === 'glide') { // a seamless glide cycle, repeated over the whole loop
+      if (!p.glide) continue;
+      const gb = await lpGlideBuf(lpGlideData(D, p)), gn = bufLen(gb), end = cyc * copies, fade = Math.round(0.4 * SR);
+      if (gn < 2) continue;
+      for (let i = 0; i < end; i++) {
+        const g = amp * 0.9 * (!seamless && i > end - fade ? (end - i) / fade : 1);
+        b.L[i] += gb.L[i % gn] * g; b.R[i] += gb.R[i % gn] * g;
+      }
+      continue;
+    }
+    if (!p.notes.length) continue;
+    const sb = S.kind === 'sample' ? (p.sample ? await lpSampleBuf(p.sample) : null) : null;
+    if (S.kind === 'sample' && !sb) continue;
     for (let r = 0; r < copies; r++) p.notes.forEach((x) => { if (x.s < beats) all.push({ ...x, s: x.s + r * beats }); });
     if (S.kind === 'slide') { lpSlide(all, spb, n, b.L, b.R, amp); continue; }
     for (const x of all) {
       const off = Math.round(x.s * spb * SR), len = Math.max(1, Math.round(x.l * spb * SR));
       if (off >= n) continue;
       if (S.kind === 'drums') lpDrum(x.m, off, b.L, b.R, amp * 1.3, rnd);
+      else if (S.kind === 'sample') lpSampleNote(sb, x.m, p.gate ? len : null, off, b.L, b.R, amp * 1.1);
       else if (S.kind === 'bass') lpBass(mtof(x.m), len, off, b.L, b.R, amp);
       else { // instruments of the Workshop, with a short release so notes end without a click
         const rel = Math.round(0.12 * SR), tmp = newBuf(len + rel);
@@ -121,12 +179,17 @@ function lpGeom() {
   const cv = $('lpRoll'), W = cv.clientWidth, H = cv.clientHeight, D = lpData(), part = D.parts[D.active];
   const drums = lpIsDrums(part), KB = drums ? 78 : 40, beats = D.bars * 4;
   const beatW = Math.max((W - KB) / beats, 44), contentW = beats * beatW;
-  const viewH = H - LP_RULER;
-  const rowH = drums ? Math.max(LP_DROW, Math.floor(viewH / LP_DRUMS.length)) : LP_ROW, rows = drums ? LP_DRUMS.length : LP_HI - LP_LO + 1, contentH = rows * rowH;
+  const viewH = H - LP_RULER, glide = lpKind(part) === 'glide' && part.glide;
+  const gms = glide ? glPlan({ ...part.glide, loop: true }).notes.flat() : [];
+  // a Chord glide part gets rows small enough to show all its voices at once
+  const rowH = drums ? Math.max(LP_DROW, Math.floor(viewH / LP_DRUMS.length))
+    : gms.length ? clamp(Math.floor(viewH / (Math.max(...gms) - Math.min(...gms) + 5)), 5, LP_ROW) : LP_ROW;
+  const rows = drums ? LP_DRUMS.length : LP_HI - LP_LO + 1, contentH = rows * rowH;
   lp.vx = clamp(lp.vx, 0, Math.max(0, contentW - (W - KB)));
-  if (lp.vy == null) { // first time: centre on the notes or on C4
-    const ms = part.notes.map((x) => x.m), mid = ms.length ? (Math.min(...ms) + Math.max(...ms)) / 2 : 62;
-    lp.vy = (LP_HI - mid) * LP_ROW - viewH / 2;
+  if (lp.vy == null || lp.vyRow !== rowH) { // first time (or new row size): centre on the notes or on C4
+    const ms = glide ? gms : part.notes.map((x) => x.m);
+    const mid = ms.length ? (Math.min(...ms) + Math.max(...ms)) / 2 : 62;
+    lp.vy = (LP_HI - mid + 0.5) * rowH - viewH / 2; lp.vyRow = rowH;
   }
   const vy = drums ? 0 : clamp(lp.vy, 0, Math.max(0, contentH - viewH));
   if (!drums) lp.vy = vy;
@@ -153,12 +216,15 @@ function lpDraw() {
     const bar = Math.abs(b % 4) < 1e-6, beat = Math.abs(b % 1) < 1e-6;
     c.fillStyle = bar ? '#6b7686' : beat ? '#46505d' : '#353e49'; c.fillRect(x, LP_RULER, bar ? 2 : 1, G.H);
   }
+  if (lpKind(G.part) === 'sample') { c.fillStyle = 'rgba(79,140,255,.16)'; c.fillRect(G.KB, G.y(LP_ROOT), G.W, G.rowH); } // C4 = original pitch
   // ghost notes of the other parts
   D.parts.forEach((p, pi) => {
     if (pi === D.active || lpIsDrums(p) !== G.drums) return;
+    if (lpKind(p) === 'glide') { lpGlideLines(c, G, p, false); return; }
     c.fillStyle = 'rgba(200,210,225,.16)';
     p.notes.forEach((x) => { const y = G.y(x.m); if (y < -50) return; c.fillRect(G.x(x.s) + 1, y + 2, Math.max(3, x.l * G.beatW - 2), G.rowH - 4); });
   });
+  if (lpKind(G.part) === 'glide') lpGlideLines(c, G, G.part, true);
   // notes of the active part
   const col = TRACK_COLORS[D.parts.indexOf(G.part) % TRACK_COLORS.length];
   c.font = '600 9px -apple-system, Segoe UI, Roboto, sans-serif'; c.textBaseline = 'middle';
@@ -180,6 +246,14 @@ function lpDraw() {
     else { c.fillStyle = '#46505d'; c.fillRect(Math.round(x), LP_RULER - 6, 1, 6); }
   }
   c.fillStyle = '#7fd18b'; c.fillRect(G.KB, LP_RULER - 3, Math.min(G.W, G.x(G.beats)) - G.KB, 3); // loop range
+  if (lpKind(G.part) === 'glide' && G.part.glide) { // chord names where they start
+    const P = glPlan(lpGlideData(D, G.part)), bpc = P.sec * D.bpm / 60;
+    c.font = '700 10px -apple-system, Segoe UI, Roboto, sans-serif';
+    for (let b = 0, k = 0; b < G.beats - 1e-6 && P.chords.length; b += bpc, k++) {
+      const x = G.x(b); if (x < G.KB - 20 || x > G.W) continue;
+      c.fillStyle = '#ffd43b'; c.fillText(P.chords[k % P.chords.length].label, x + (b % 4 ? 4 : 16), LP_RULER / 2 + 1);
+    }
+  }
   // keyboard / drum names
   c.save(); c.beginPath(); c.rect(0, LP_RULER, G.KB, G.H - LP_RULER); c.clip();
   for (let r = 0; r < G.rows; r++) {
@@ -199,6 +273,23 @@ function lpDraw() {
   c.fillStyle = '#0e1013'; c.fillRect(G.KB - 1, LP_RULER, 1, G.H);
   lpOverlay();
 }
+// The voices of a Chord Glide part as glowing lines over the bars (faint when it isn't the active part).
+function lpGlideLines(c, G, p, active) {
+  if (!p.glide) return;
+  const P = glPlan(lpGlideData(G.D, p)); if (!P.chords.length) return;
+  const spb = 60 / G.D.bpm, x0 = Math.max(G.KB, G.x(0)), x1 = Math.min(G.W, G.x(G.beats));
+  P.notes.forEach((n, v) => {
+    const segs = glPath(P, v), col = GL_COLORS[v];
+    c.beginPath();
+    for (let x = x0; x <= x1; x += 2) {
+      const t = (G.b(x) * spb) % P.cycle, y = G.y(glMidiAt(segs, t)) + G.rowH / 2;
+      x === x0 ? c.moveTo(x, y) : c.lineTo(x, y);
+    }
+    c.strokeStyle = col; c.lineJoin = 'round';
+    if (active) { c.shadowColor = col; c.globalAlpha = 0.35; c.lineWidth = 5; c.shadowBlur = 12; c.stroke(); c.globalAlpha = 1; c.lineWidth = 1.8; c.shadowBlur = 5; c.stroke(); c.shadowBlur = 0; }
+    else { c.globalAlpha = 0.28; c.lineWidth = 1.5; c.stroke(); c.globalAlpha = 1; }
+  });
+}
 function lpRound(c, x, y, w, h, r) { c.beginPath(); c.moveTo(x + r, y); c.arcTo(x + w, y, x + w, y + h, r); c.arcTo(x + w, y + h, x, y + h, r); c.arcTo(x, y + h, x, y, r); c.arcTo(x, y, x + w, y, r); c.closePath(); }
 function lpOverlay() {
   const cv = $('lpOver'); if (!cv || !cv.clientWidth || $('loopCard').hidden) return;
@@ -213,15 +304,26 @@ function lpOverlay() {
 }
 
 /* ---------- Playback (endless loop) ---------- */
-const lpKey = () => JSON.stringify([lpData().bpm, lpData().bars, lpData().parts.map((p) => [p.sound, p.vol, p.mute, p.notes])]);
-function lpBuffer() { const k = lpKey(); if (k !== lp.key || !lp.buf) { lp.buf = lpRender(lpData(), 1, true); lp.key = k; } return lp.buf; }
+const lpKey = () => JSON.stringify([lpData().bpm, lpData().bars, lpData().parts.map((p) => [p.sound, p.vol, p.mute, p.notes, p.sample, p.glide, p.fit, p.gate])]);
+async function lpBuffer() {
+  const k = lpKey();
+  if (k !== lp.key || !lp.buf) {
+    const slow = lpData().parts.some((p) => !p.mute && (lpKind(p) === 'glide' || lpKind(p) === 'sample'));
+    if (slow) showStatus('Rendering…', 0);
+    try { lp.buf = await lpRender(lpData(), 1, true); lp.key = k; } finally { if (slow) hideStatus(); }
+  }
+  return lp.buf;
+}
 function lpCycle() { const D = lpData(); return D.bars * 4 * 60 / D.bpm; }
 function lpCur() {
   if (!lp.play) return lp.pos;
   return (lp.play.from + Math.max(0, actx.currentTime - lp.play.t0)) % lp.play.dur;
 }
-function lpStart(from = lp.pos) {
-  const b = lpBuffer(), dur = bufLen(b) / SR, ctx = getCtx();
+let lpStartTok = 0;
+async function lpStart(from = lp.pos) {
+  const tok = ++lpStartTok, b = await lpBuffer();
+  if (tok !== lpStartTok) return; // a newer start is on its way
+  const dur = bufLen(b) / SR, ctx = getCtx();
   stopPlayback();
   const src = ctx.createBufferSource(); src.buffer = toAudioBuffer(ctx, b); src.loop = true; src.connect(ctx.destination);
   from = clamp(from, 0, dur - 0.001);
@@ -239,12 +341,12 @@ function lpLive() {
   clearTimeout(lp.restartT);
   lp.restartT = setTimeout(() => { if (lp.play) lpStart(lpCur()); }, 120);
 }
-function lpPreview(part, m) {
+async function lpPreview(part, m) {
   const D = lpData(), S = LP_SOUNDS[part.sound];
-  if (lp.play) return; // the loop is playing: don't interrupt it
+  if (lp.play || S.kind === 'glide') return; // the loop is playing: don't interrupt it
   const one = { bpm: D.bpm, bars: 1, grid: D.grid, parts: [{ ...part, mute: false, notes: [{ s: 0, l: S.kind === 'slide' || S.kind === 'bass' ? 0.5 : 1, m }] }] };
-  const b = lpRender(one, 1, false);
-  playBuf(sliceBuf(b, 0, Math.min(bufLen(b) / SR, 1.5)));
+  const b = await lpRender(one, 1, false);
+  if (!lp.play) playBuf(sliceBuf(b, 0, Math.min(bufLen(b) / SR, S.kind === 'sample' ? 4 : 1.5)));
 }
 
 /* ---------- Editing ---------- */
@@ -265,7 +367,7 @@ function lpPointer() {
     cv.setPointerCapture(e.pointerId);
     if (y < LP_RULER) { lp.drag = { kind: 'seek' }; lpSeek(x); return; }
     if (x < G.KB) { const m = G.m(y); if (m != null) lpPreview(G.part, m); lp.drag = null; return; }
-    const bx = G.b(x), m = G.m(y), hit = m != null ? lpHitNote(G, bx, m) : null;
+    const bx = G.b(x), m = G.m(y), hit = m != null && lpKind(G.part) !== 'glide' ? lpHitNote(G, bx, m) : null;
     if (hit) {
       const right = G.x(hit.s + hit.l);
       const resize = !G.drums && x > right - Math.max(8, Math.min(16, hit.l * G.beatW * 0.3));
@@ -302,7 +404,7 @@ function lpPointer() {
     if (d.kind === 'move' || d.kind === 'resize') { // tap on a note removes it
       pushHistory(); part.notes.splice(part.notes.indexOf(d.note), 1); lpChanged(); return;
     }
-    if (d.m == null || d.bx >= G.beats) return;
+    if (d.m == null || d.bx >= G.beats || lpKind(part) === 'glide') return;
     const step = 1 / G.D.grid, l = G.drums ? step : Math.min(Math.max(step, lp.len), G.beats - d.bx);
     pushHistory(); part.notes.push({ s: d.bx, l, m: d.m }); lpPreview(part, d.m); lpChanged();
   };
@@ -327,18 +429,30 @@ function lpRefresh() {
   const seg = (id, items, cur) => { $(id).innerHTML = items.map(([v, l]) => `<button data-v="${v}" class="${v === cur ? 'active' : ''}">${l}</button>`).join(''); };
   seg('lpBars', LP_BARS.map((b) => [b, b + (b === 1 ? ' bar' : ' bars')]), D.bars);
   seg('lpGrid', LP_GRIDS, D.grid);
-  $('lpParts').innerHTML = D.parts.map((p, i) => `<button class="chip lp-part${i === D.active ? ' active' : ''}${p.mute ? ' muted' : ''}" data-i="${i}" style="--pc:${TRACK_COLORS[i % TRACK_COLORS.length]}">${i + 1} · ${LP_SOUNDS[p.sound].n}${p.notes.length ? ' · ' + p.notes.length : ''}</button>`).join('')
+  $('lpParts').innerHTML = D.parts.map((p, i) => `<button class="chip lp-part${i === D.active ? ' active' : ''}${p.mute ? ' muted' : ''}" data-i="${i}" style="--pc:${TRACK_COLORS[i % TRACK_COLORS.length]}">${i + 1} · ${esc(lpPartName(p))}${p.notes.length ? ' · ' + p.notes.length : ''}</button>`).join('')
     + (D.parts.length < LP_MAX_PARTS ? '<button class="chip" data-i="add">＋ Part</button>' : '');
   $('lpSound').innerHTML = LP_SOUNDS.map((s, i) => `<option value="${i}">${s.n}</option>`).join(''); $('lpSound').value = part.sound;
   $('lpVol').value = part.vol; $('lpMute').classList.toggle('active', part.mute); $('lpMute').textContent = part.mute ? 'Muted' : 'Mute';
   $('lpDelPart').disabled = D.parts.length < 2;
-  const has = D.parts.some((p) => p.notes.length);
+  const has = D.parts.some((p) => p.notes.length || (lpKind(p) === 'glide' && p.glide));
   $('lpAdd').disabled = !has;
   const editing = lp.clipId && getClip(lp.clipId);
   $('lpAdd').textContent = editing ? 'Update clip' : 'Add to track';
-  $('lpHint').textContent = lpIsDrums(part)
-    ? 'Tap a cell to place a hit, tap it again to remove it. Drag empty space to scroll.'
-    : 'Tap the grid to place a note, tap a note to remove it. Drag a note to move it, drag its right edge to make it longer. Drag empty space to scroll.';
+  // extra controls for sound and chord glide parts
+  const kind = lpKind(part);
+  $('lpExtra').hidden = kind !== 'sample' && kind !== 'glide';
+  $('lpExtraName').textContent = kind === 'sample' ? (part.sample ? '🔊 ' + part.sample.name : 'No sound chosen') : kind === 'glide' && part.glide ? '🎹 ' + part.glide.chords : '';
+  $('lpChoose').hidden = kind !== 'sample';
+  $('lpEdit').hidden = !(kind === 'glide' || (kind === 'sample' && part.sample && part.sample.src.kind === 'design'));
+  $('lpEdit').textContent = kind === 'glide' ? 'Edit chords' : 'Edit in Workshop';
+  $('lpFitRow').hidden = kind !== 'glide'; $('lpGateRow').hidden = kind !== 'sample';
+  if (kind === 'glide') seg('lpFit', LP_FITS.map(([l, v]) => [v, l]), part.fit || 0);
+  if (kind === 'sample') seg('lpGate', [[0, 'Whole sound'], [1, 'Note length']], part.gate ? 1 : 0);
+  $('lpClear').hidden = kind === 'glide';
+  $('lpHint').textContent = lpIsDrums(part) ? 'Tap a cell to place a hit, tap it again to remove it. Drag empty space to scroll.'
+    : kind === 'glide' ? 'The chords follow the loop: tempo and bars come from the Loop station, the last chord glides back into the first. Tap “Edit chords” to change them.'
+    : (kind === 'sample' ? 'The sound plays on every note: C4 (marked) plays it as it is, higher or lower notes change its pitch. ' : '')
+      + 'Tap the grid to place a note, tap a note to remove it. Drag a note to move it, drag its right edge to make it longer. Drag empty space to scroll.';
   lpButtons(); lpDraw();
   if (lp.play && lpKey() !== lp.key) lpLive(); // e.g. after undo
 }
@@ -364,6 +478,8 @@ function lpRefresh() {
   });
   $('lpSound').addEventListener('change', () => {
     const D = lpData(), p = D.parts[D.active], v = +$('lpSound').value, wasDrums = lpIsDrums(p);
+    if (v === LP_SAMPLE) { $('lpSound').value = p.sound; lpChooseSound(p); return; } // changes only once a sound is chosen
+    if (v === LP_GLIDE) { $('lpSound').value = p.sound; lpEditGlide(p, true); return; }
     pushHistory(); p.sound = v;
     if (wasDrums !== lpIsDrums(p)) { p.notes = []; lp.vy = null; } // drum hits and notes don't translate into each other
     lpRefresh(); lpChanged();
@@ -376,6 +492,23 @@ function lpRefresh() {
     if (D.parts[D.active].notes.length && !confirm('Delete this part and its notes?')) return;
     pushHistory(); D.parts.splice(D.active, 1); D.active = Math.max(0, D.active - 1); lpRefresh(); lpChanged();
   });
+  $('lpChoose').addEventListener('click', () => { const D = lpData(); lpChooseSound(D.parts[D.active]); });
+  $('lpEdit').addEventListener('click', () => {
+    const D = lpData(), p = D.parts[D.active];
+    if (lpKind(p) === 'glide') lpEditGlide(p, false);
+    else if (p.sample && p.sample.src.kind === 'design') { lpPause(); openWorkshop(deepCopy(p.sample.src.design), null, p.id); }
+  });
+  $('lpFit').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return; const D = lpData(), p = D.parts[D.active];
+    if ((p.fit || 0) === +b.dataset.v) return;
+    pushHistory(); p.fit = +b.dataset.v; lpRefresh(); lpChanged();
+  });
+  $('lpGate').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return; const D = lpData(), p = D.parts[D.active];
+    if (!!p.gate === (b.dataset.v === '1')) return;
+    pushHistory(); p.gate = b.dataset.v === '1'; lpRefresh(); lpChanged();
+  });
+  lpPickInit();
   $('lpAdd').addEventListener('click', async () => {
     const reps = +$('lpReps').value, loop = deepCopy(lpData()), name = 'Loop · ' + loop.bpm + ' BPM';
     const src = { kind: 'loop', loop, reps };
@@ -396,3 +529,95 @@ function editLoopClip(c) {
   $('lpReps').value = String(c.src.reps || 1);
   setProjectMode('loop'); scheduleSave();
 }
+
+/* ---------- Sound and Chord Glide parts ---------- */
+const lpPartById = (id) => (project && project.loop ? project.loop.parts.find((p) => p.id === id) : null);
+function esc(t) { return String(t).replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]); }
+
+// Turn a part into a sound part (or give it another sound). Keeps its notes; a fresh part gets one note on C4.
+function lpSetSample(part, sample, edit) {
+  pushHistory();
+  if (lpKind(part) === 'drums' || lpKind(part) === 'glide') part.notes = [];
+  part.sound = LP_SAMPLE; part.sample = sample;
+  if (!part.notes.length) part.notes.push({ s: 0, l: 1, m: LP_ROOT });
+  lp.vy = null; scheduleSave(); lpRefresh(); lpLive();
+  if (edit && sample.src.kind === 'design') { lpPause(); openWorkshop(deepCopy(sample.src.design), null, part.id); }
+}
+// Called by the Sound Workshop ("Update loop part")
+function lpUpdateSampleFromWorkshop(partId, design) {
+  const part = lpPartById(partId); if (!part) return false;
+  pushHistory(); part.sound = LP_SAMPLE; part.sample = { name: design.name, src: { kind: 'design', design } };
+  if (!part.notes.length) part.notes.push({ s: 0, l: 1, m: LP_ROOT });
+  scheduleSave(); lpRefresh(); lpLive(); return true;
+}
+// Open the part's chords in Chord Glide; the editor previews them at the loop's tempo.
+function lpEditGlide(part, make) {
+  lpPause();
+  const D = lpData(), data = make || !part.glide ? { ...glNewData(), chords: GL_IDEAS[1][1] } : deepCopy(part.glide);
+  const fitted = lpGlideData(D, { ...part, glide: data });
+  openGlide({ ...data, sec: fitted.sec, loop: true, fan: false }, null, { partId: part.id, bpm: D.bpm, beats: D.bars * 4, fit: make ? 0 : part.fit || 0 });
+}
+// Called by Chord Glide ("Update loop part")
+function lpUpdateGlide(partId, data) {
+  const part = lpPartById(partId); if (!part) return false;
+  pushHistory();
+  if (lpKind(part) !== 'glide') { part.sound = LP_GLIDE; part.notes = []; part.fit = 0; }
+  part.glide = data; lp.vy = null;
+  scheduleSave(); lpRefresh(); lpLive(); return true;
+}
+
+/* ---------- "Choose a sound" dialog ---------- */
+const lpPick = { part: null };
+function lpChooseSound(part) {
+  lpPause(); lpPick.part = part;
+  const lib = $('lpPickLib'), clips = $('lpPickClips');
+  lib.innerHTML = '<p class="hint">Loading…</p>';
+  idb('library', 'readonly', (st) => st.getAll()).then((list) => {
+    list.sort((a, b) => b.created - a.created); lib.innerHTML = '';
+    if (!list.length) lib.innerHTML = '<p class="hint">Nothing saved yet.</p>';
+    list.forEach((it) => lib.appendChild(lpPickRow(it.name, it.blob ? 'Audio' : it.src.kind === 'glide' ? 'Chord glide' : it.src.kind === 'loop' ? 'Loop' : 'Workshop sound', () => renderLibItem(it), async () => {
+      const src = it.blob ? { kind: 'asset', assetId: await storeAsset(it.blob, it.name) } : deepCopy(it.src);
+      return { name: it.name, src, chain: deepCopy(it.chain || []), trim: deepCopy(it.trim || null) };
+    })));
+  });
+  clips.innerHTML = '';
+  const cl = project.clips.filter((c) => c.src.kind !== 'loop');
+  if (!cl.length) clips.innerHTML = '<p class="hint">No clips on the track yet.</p>';
+  cl.forEach((c) => clips.appendChild(lpPickRow(c.name, clipDur(c).toFixed(2) + ' s', async () => { await renderClip(c); return clipBuf(c); }, async () => ({ name: c.name, src: deepCopy(c.src), chain: deepCopy(c.chain), trim: deepCopy(c.trim) }))));
+  openModal('lpPickModal');
+}
+function lpPickRow(name, info, preview, make) {
+  const row = document.createElement('div'); row.className = 'proj';
+  row.innerHTML = '<button data-a="play" title="Play">▶</button><div class="info"><b></b><small></small></div><button data-a="use">Use</button>';
+  row.querySelector('b').textContent = name; row.querySelector('small').textContent = info;
+  row.querySelector('[data-a=play]').addEventListener('click', async () => { try { playBuf(await preview()); } catch (e) { showStatus('Could not play this sound'); } });
+  const use = async () => { const sm = await make(); closeModal('lpPickModal'); lpSetSample(lpPick.part, sm, false); };
+  row.querySelector('.info').addEventListener('click', use); row.querySelector('[data-a=use]').addEventListener('click', use);
+  return row;
+}
+function lpPickInit() {
+  const th = $('lpPickTheme'), pr = $('lpPickPreset');
+  th.innerHTML = THEMES.map((t, i) => `<option value="${i}">${t.name}</option>`).join('');
+  const fill = () => { pr.innerHTML = THEMES[+th.value].presets.map((p, i) => `<option value="${i}">${p.name}</option>`).join(''); };
+  fill(); th.addEventListener('change', fill);
+  const preset = () => { const P = THEMES[+th.value].presets[+pr.value]; return { name: P.name, src: { kind: 'design', design: newDesign(P.name, withIds(deepCopy(P.layers))) } }; };
+  $('lpPickPrev').addEventListener('click', async () => playBuf(await lpSampleBuf(preset())));
+  $('lpPickUse').addEventListener('click', () => { closeModal('lpPickModal'); lpSetSample(lpPick.part, preset(), false); });
+  $('lpPickEdit').addEventListener('click', () => { closeModal('lpPickModal'); lpSetSample(lpPick.part, preset(), true); });
+  $('lpPickNew').addEventListener('click', () => {
+    closeModal('lpPickModal');
+    lpSetSample(lpPick.part, { name: 'My sound', src: { kind: 'design', design: newDesign('My sound', [{ ...layerDefaults(T_SINE), id: uid() }]) } }, true);
+  });
+}
+// "＋ Loop" in the Sound Workshop / Chord Glide: the sound becomes a new part of the Loop station.
+function lpAddPart(part) {
+  const D = lpData();
+  if (D.parts.length >= LP_MAX_PARTS) { showStatus('The Loop station already has ' + LP_MAX_PARTS + ' parts'); return false; }
+  pushHistory(); D.parts.push(part); D.active = D.parts.length - 1; lp.vy = null; scheduleSave();
+  return true;
+}
+function lpAddSamplePart(design) {
+  const p = { ...lpNewPart(LP_SAMPLE), sample: { name: design.name, src: { kind: 'design', design } }, notes: [{ s: 0, l: 1, m: LP_ROOT }] };
+  return lpAddPart(p);
+}
+function lpAddGlidePart(glide) { return lpAddPart({ ...lpNewPart(LP_GLIDE), glide, fit: 0 }); }
