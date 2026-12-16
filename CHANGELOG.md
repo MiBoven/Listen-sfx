@@ -1,5 +1,11 @@
 # Changelog
 
+### 0.13.0 — 2026-12-16 — Acoustic drum kit in the Loop station
+- New Loop station sound "Acoustic drums": a recorded kit with crash, ride, open and closed hi-hat, rimshot, snare, side stick, high tom, tom, floor tom and kick
+- Three recorded hits per drum take turns, so repeated hits sound natural
+- Switching between synth drums and the acoustic kit keeps the pattern (ride, high and floor tom become hi-hat and tom on the synth kit)
+- Samples from Big Rusty Drums by Karoryfer Samples (CC0), credited in About and the README
+
 ### 0.12.0 — 2026-12-16 — Recorded instruments in the Sound Workshop
 - The 20 recorded instruments (🎙 Piano, guitars, strings, winds, brass, organs …) are now also instruments of the Notes source in the Sound Workshop
 - They follow glide and vibrato, and work with single notes, chords, arpeggios and random notes; guitars open the fretboard note picker

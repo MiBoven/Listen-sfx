@@ -5,7 +5,7 @@
    export. Everything runs client-side; no network requests.
    ===================================================================== */
 
-const APP_VERSION = '0.12.0';
+const APP_VERSION = '0.13.0';
 const SR = 48000;
 const $ = (id) => document.getElementById(id);
 
@@ -721,15 +721,22 @@ function realLoad(name) {
       const get = async (url) => { const r = await fetch(url); if (!r.ok) throw new Error(url + ': ' + r.status); return r; };
       realIndex ||= get('/instruments/index.json').then((r) => r.json()).catch((e) => { realIndex = null; throw e; });
       const info = (await realIndex)[name], ctx = new OfflineAudioContext(1, 1, SR);
-      const notes = await Promise.all(info.notes.map(async (m) => {
-        const ab = await ctx.decodeAudioData(await (await get(`/instruments/${name}/${m}.mp3`)).arrayBuffer());
+      const load = async (file) => {
+        const ab = await ctx.decodeAudioData(await (await get(`/instruments/${name}/${file}.mp3`)).arrayBuffer());
         let x = ab.getChannelData(0), pk = 0;
         for (const v of x) pk = Math.max(pk, Math.abs(v));
         let on = 0; while (on < x.length - 1 && Math.abs(x[on]) < pk * 0.003) on++; // skip the encoder's lead-in
-        x = x.subarray(Math.max(0, on - 24));
-        return { m, x: info.sus ? realHold(x) : x };
-      }));
-      const set = { sus: info.sus, notes };
+        return x.subarray(Math.max(0, on - 24));
+      };
+      let set;
+      if (info.kit) { // drum kit: { midi: [hit, hit, hit] }
+        const kit = {};
+        await Promise.all(Object.entries(info.kit).map(async ([m, [, n]]) => { kit[m] = await Promise.all(Array.from({ length: n }, (_, i) => load(`${m}_${i + 1}`))); }));
+        set = { kit };
+      } else {
+        const notes = await Promise.all(info.notes.map(async (m) => { const x = await load(m); return { m, x: info.sus ? realHold(x) : x }; }));
+        set = { sus: info.sus, notes };
+      }
       REAL_READY.set(name, set);
       return set;
     })();
@@ -753,8 +760,7 @@ function realHold(x) {
   return out;
 }
 // Loads with a status message; null when it fails (offline and not cached yet).
-async function realGet(name) {
-  const label = (REAL_INSTS.find((r) => r[0] === name) || [name, name])[1];
+async function realGet(name, label = (REAL_INSTS.find((r) => r[0] === name) || [name, name])[1]) {
   try {
     const known = REAL_READY.has(name);
     if (!known) showStatus(`Loading ${label}…`, 0);

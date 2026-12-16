@@ -17,16 +17,21 @@ const LP_SOUNDS = [
   { n: 'Sound (Workshop, My Sounds …)', kind: 'sample' }, { n: 'Chord glide', kind: 'glide' },
   // recorded instruments (folder in /instruments); new sounds are only ever added at the end, projects store the index
   ...REAL_INSTS.map(([real, n]) => ({ n, kind: 'real', real })),
+  { n: 'Acoustic drums', kind: 'drums', real: 'drums-acoustic' }, // recorded kit (Big Rusty Drums, CC0)
 ];
 const LP_SAMPLE = 9, LP_GLIDE = 10, LP_ROOT = 60; // a sound plays unchanged on C4
 const LP_FITS = [['Fit loop', 0], ['½ bar', 2], ['1 bar', 4], ['2 bars', 8]]; // beats per chord (0 = spread over the loop)
 const LP_DRUMS = [['Crash', 49], ['Open hat', 46], ['Closed hat', 42], ['Clap', 39], ['Snare', 38], ['Rim', 37], ['Tom', 45], ['Kick', 36]];
+const LP_DRUMS_REAL = [['Crash', 49], ['Ride', 51], ['Open hat', 46], ['Closed hat', 42], ['Rimshot', 39], ['Snare', 38], ['Side stick', 37],
+  ['High tom', 48], ['Tom', 45], ['Floor tom', 41], ['Kick', 36]];
+const LP_DRUM_SWAP = { 51: 42, 48: 45, 41: 45 }; // hits the synth kit doesn't have, when switching to it
 const LP_BARS = [1, 2, 4, 8], LP_GRIDS = [[1, '¼'], [2, '⅛'], [4, '1/16']], LP_REPS = [1, 2, 4, 8];
 const LP_BPM_MIN = 10, LP_BPM_MAX = 400;
 const LP_BPMS = [[60, 'slow'], [70, 'ballad'], [80, ''], [90, 'hip-hop'], [100, ''], [110, ''], [120, 'pop'], [128, 'house'], [140, 'trap, dubstep'], [150, ''], [160, ''], [174, 'drum & bass']];
 const LP_LO = 24, LP_HI = 96, LP_ROW = 14, LP_DROW = 30, LP_RULER = 22, LP_MAX_PARTS = 4;
 const lpKind = (p) => LP_SOUNDS[p.sound].kind || 'inst';
 const lpIsDrums = (p) => lpKind(p) === 'drums';
+const lpDrumRows = (p) => (LP_SOUNDS[p.sound].real ? LP_DRUMS_REAL : LP_DRUMS);
 const lpPartName = (p) => (lpKind(p) === 'sample' && p.sample ? p.sample.name : lpKind(p) === 'glide' ? 'Chord glide' : LP_SOUNDS[p.sound].n);
 
 function lpNewPart(sound) { return { id: uid(), sound, vol: 80, mute: false, notes: [] }; }
@@ -115,6 +120,11 @@ function lpSampleNote(sb, m, len, off, L, R, amp) {
     R[off + i] += (sb.R[j] + (sb.R[j + 1] - sb.R[j]) * f) * g;
   }
 }
+// One recorded drum hit, as it is.
+function lpHit(x, off, L, R, amp) {
+  const n = Math.min(x.length, L.length - off);
+  for (let i = 0; i < n; i++) { const y = x[i] * amp; L[off + i] += y; R[off + i] += y; }
+}
 // One note of a recorded instrument: plucked and struck ones ring out after the note, held ones stop with it.
 function lpRealNote(set, m, len, off, L, R, amp) { realNote(set, mtof(m), len, Math.round((set.sus ? 0.12 : 0.3) * SR), off, L, R, 1, 1, amp); }
 
@@ -153,14 +163,17 @@ async function lpRender(D, reps = 1, seamless = false) {
     if (!p.notes.length) continue;
     const sb = S.kind === 'sample' ? (p.sample ? await lpSampleBuf(p.sample) : null) : null;
     if (S.kind === 'sample' && !sb) continue;
-    const rs = S.kind === 'real' ? await realGet(S.real) : null;
-    if (S.kind === 'real' && !rs) continue;
+    const rs = S.real ? await realGet(S.real, S.n) : null;
+    if (S.real && !rs) continue;
     for (let r = 0; r < copies; r++) p.notes.forEach((x) => { if (x.s < beats) all.push({ ...x, s: x.s + r * beats }); });
+    all.sort((x, y) => x.s - y.s);
+    const rr = {}; // recorded drums: take turns between the recorded hits, like a drummer never hits twice the same
     if (S.kind === 'slide') { lpSlide(all, spb, n, b.L, b.R, amp); continue; }
     for (const x of all) {
       const off = Math.round(x.s * spb * SR), len = Math.max(1, Math.round(x.l * spb * SR));
       if (off >= n) continue;
-      if (S.kind === 'drums') lpDrum(x.m, off, b.L, b.R, amp * 1.3, rnd);
+      if (S.kind === 'drums' && rs) { const hs = rs.kit[x.m]; if (hs) lpHit(hs[(rr[x.m] = (rr[x.m] ?? -1) + 1) % hs.length], off, b.L, b.R, amp * 1.5); }
+      else if (S.kind === 'drums') lpDrum(x.m, off, b.L, b.R, amp * 1.3, rnd);
       else if (S.kind === 'sample') lpSampleNote(sb, x.m, p.gate ? len : null, off, b.L, b.R, amp * 1.1);
       else if (S.kind === 'real') lpRealNote(rs, x.m, len, off, b.L, b.R, amp * 1.2);
       else if (S.kind === 'bass') lpBass(mtof(x.m), len, off, b.L, b.R, amp);
@@ -187,14 +200,14 @@ const lp = { vx: 0, vy: null, pos: 0, play: null, buf: null, key: '', drag: null
 
 function lpGeom() {
   const cv = $('lpRoll'), W = cv.clientWidth, H = cv.clientHeight, D = lpData(), part = D.parts[D.active];
-  const drums = lpIsDrums(part), KB = drums ? 78 : 40, beats = D.bars * 4;
+  const drums = lpIsDrums(part), KB = drums ? 78 : 40, beats = D.bars * 4, DR = lpDrumRows(part);
   const beatW = Math.max((W - KB) / beats, 44), contentW = beats * beatW;
   const viewH = H - LP_RULER, glide = lpKind(part) === 'glide' && part.glide;
   const gms = glide ? glPlan({ ...part.glide, loop: true }).notes.flat() : [];
   // a Chord glide part gets rows small enough to show all its voices at once
-  const rowH = drums ? Math.max(LP_DROW, Math.floor(viewH / LP_DRUMS.length))
+  const rowH = drums ? Math.max(LP_DROW, Math.floor(viewH / DR.length))
     : gms.length ? clamp(Math.floor(viewH / (Math.max(...gms) - Math.min(...gms) + 5)), 5, LP_ROW) : LP_ROW;
-  const rows = drums ? LP_DRUMS.length : LP_HI - LP_LO + 1, contentH = rows * rowH;
+  const rows = drums ? DR.length : LP_HI - LP_LO + 1, contentH = rows * rowH;
   lp.vx = clamp(lp.vx, 0, Math.max(0, contentW - (W - KB)));
   if (lp.vy == null || lp.vyRow !== rowH) { // first time (or new row size): centre on the notes or on C4
     const ms = glide ? gms : part.notes.map((x) => x.m);
@@ -203,10 +216,10 @@ function lpGeom() {
   }
   const vy = drums ? 0 : clamp(lp.vy, 0, Math.max(0, contentH - viewH));
   if (!drums) lp.vy = vy;
-  const rowOf = (m) => (drums ? LP_DRUMS.findIndex((d) => d[1] === m) : LP_HI - m);
-  return { W, H, KB, beats, beatW, rowH, rows, drums, part, D, vy,
+  const rowOf = (m) => (drums ? DR.findIndex((d) => d[1] === m) : LP_HI - m);
+  return { W, H, KB, beats, beatW, rowH, rows, drums, DR, part, D, vy,
     x: (b) => KB + b * beatW - lp.vx, b: (x) => (x - KB + lp.vx) / beatW,
-    y: (m) => LP_RULER + rowOf(m) * rowH - vy, m: (y) => { const r = Math.floor((y - LP_RULER + vy) / rowH); return drums ? (LP_DRUMS[r] || [])[1] : LP_HI - r; } };
+    y: (m) => LP_RULER + rowOf(m) * rowH - vy, m: (y) => { const r = Math.floor((y - LP_RULER + vy) / rowH); return drums ? (DR[r] || [])[1] : LP_HI - r; } };
 }
 function lpDraw() {
   const cv = $('lpRoll'); if (!cv || !cv.clientWidth || $('loopCard').hidden) return;
@@ -216,7 +229,7 @@ function lpDraw() {
   // rows
   for (let r = 0; r < G.rows; r++) {
     const y = LP_RULER + r * G.rowH - G.vy; if (y > G.H || y + G.rowH < LP_RULER) continue;
-    const m = G.drums ? LP_DRUMS[r][1] : LP_HI - r;
+    const m = G.drums ? G.DR[r][1] : LP_HI - r;
     c.fillStyle = !G.drums && glBlack(m) ? '#262d35' : r % 2 && G.drums ? '#2a323b' : '#2f3741'; c.fillRect(G.KB, y, G.W, G.rowH);
     c.fillStyle = !G.drums && m % 12 === 0 ? '#4a5462' : '#232a31'; c.fillRect(G.KB, y + G.rowH - 1, G.W, 1);
   }
@@ -270,7 +283,7 @@ function lpDraw() {
     const y = LP_RULER + r * G.rowH - G.vy; if (y > G.H || y + G.rowH < LP_RULER) continue;
     if (G.drums) {
       c.fillStyle = r % 2 ? '#20262d' : '#252c34'; c.fillRect(0, y, G.KB, G.rowH);
-      c.fillStyle = '#d6dbe2'; c.font = '600 11px -apple-system, Segoe UI, Roboto, sans-serif'; c.fillText(LP_DRUMS[r][0], 8, y + G.rowH / 2);
+      c.fillStyle = '#d6dbe2'; c.font = '600 11px -apple-system, Segoe UI, Roboto, sans-serif'; c.fillText(G.DR[r][0], 8, y + G.rowH / 2);
     } else {
       const m = LP_HI - r;
       c.fillStyle = glBlack(m) ? '#15181c' : '#eceae6'; c.fillRect(0, y, glBlack(m) ? G.KB * 0.62 : G.KB, G.rowH);
@@ -445,8 +458,8 @@ function lpRefresh() {
   $('lpParts').innerHTML = D.parts.map((p, i) => `<button class="chip lp-part${i === D.active ? ' active' : ''}${p.mute ? ' muted' : ''}" data-i="${i}" style="--pc:${TRACK_COLORS[i % TRACK_COLORS.length]}">${i + 1} · ${esc(lpPartName(p))}${p.notes.length ? ' · ' + p.notes.length : ''}</button>`).join('')
     + (D.parts.length < LP_MAX_PARTS ? '<button class="chip" data-i="add">＋ Part</button>' : '');
   const opts = (f) => LP_SOUNDS.map((s, i) => (f(s) ? `<option value="${i}">${s.n}</option>` : '')).join('');
-  $('lpSound').innerHTML = `<optgroup label="Synth">${opts((s) => !s.kind || s.kind === 'bass' || s.kind === 'slide' || s.kind === 'drums')}</optgroup>`
-    + `<optgroup label="Recorded instruments">${opts((s) => s.kind === 'real')}</optgroup>`
+  $('lpSound').innerHTML = `<optgroup label="Synth">${opts((s) => !s.real && (!s.kind || s.kind === 'bass' || s.kind === 'slide' || s.kind === 'drums'))}</optgroup>`
+    + `<optgroup label="Recorded instruments">${opts((s) => !!s.real)}</optgroup>`
     + `<optgroup label="More">${opts((s) => s.kind === 'sample' || s.kind === 'glide')}</optgroup>`;
   $('lpSound').value = part.sound;
   $('lpVol').value = part.vol; $('lpMute').classList.toggle('active', part.mute); $('lpMute').textContent = part.mute ? 'Muted' : 'Mute';
@@ -500,8 +513,9 @@ function lpRefresh() {
     if (v === LP_SAMPLE) { $('lpSound').value = p.sound; lpChooseSound(p); return; } // changes only once a sound is chosen
     if (v === LP_GLIDE) { $('lpSound').value = p.sound; lpEditGlide(p, true); return; }
     pushHistory(); p.sound = v;
-    if (LP_SOUNDS[v].kind === 'real') realGet(LP_SOUNDS[v].real).then((set) => set && lpPreview(p, p.notes.length ? p.notes[0].m : 60)); // load now, let it be heard
+    if (LP_SOUNDS[v].real) realGet(LP_SOUNDS[v].real, LP_SOUNDS[v].n).then((set) => set && lpPreview(p, p.notes.length ? p.notes[0].m : 60)); // load now, let it be heard
     if (wasDrums !== lpIsDrums(p)) { p.notes = []; lp.vy = null; } // drum hits and notes don't translate into each other
+    else if (lpIsDrums(p) && !LP_SOUNDS[v].real) p.notes.forEach((x) => (x.m = LP_DRUM_SWAP[x.m] || x.m)); // acoustic → synth kit
     lpRefresh(); lpChanged();
   });
   $('lpVol').addEventListener('change', () => { const D = lpData(); pushHistory(); D.parts[D.active].vol = +$('lpVol').value; lpChanged(); });
