@@ -1,5 +1,12 @@
 # Changelog
 
+### 0.11.0 — 2026-12-16 — Recorded instruments in the Loop station
+- 20 recorded instruments as Loop station sounds: piano, guitars, basses, harp, xylophone, strings, winds, brass, pipe organ, harmonium
+- Loaded on first use and kept for offline use (own cache that survives app updates)
+- Held instruments repeat the steady part of their recording, so long notes keep sounding
+- The sound list is grouped: Synth, Recorded instruments, More
+- Samples from tonejs-instruments (CC BY 3.0), credited in About and the README
+
 ### 0.10.0 — 2026-12-16 — Voices and animal sounds in Chord Glide
 - New sound "Voice": sung vowels that morph from note to note (a e i o u ä ö ü, m/n to hum), with breath, vibrato and a voice size from Small to Giant
 - New Melody mode: single notes with their octave (A3 E4 C#5) for one gliding voice

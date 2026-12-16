@@ -15,6 +15,12 @@ const LP_SOUNDS = [
   { n: 'E-piano', inst: 0 }, { n: 'Bell', inst: 1 }, { n: 'Pluck', inst: 2 }, { n: 'Organ', inst: 3 }, { n: 'Pad', inst: 4 },
   { n: 'Chip', inst: 5 }, { n: 'Bass', kind: 'bass' }, { n: 'Slide lead', kind: 'slide' }, { n: 'Drums', kind: 'drums' },
   { n: 'Sound (Workshop, My Sounds …)', kind: 'sample' }, { n: 'Chord glide', kind: 'glide' },
+  // recorded instruments (folder in /instruments); new sounds are only ever added at the end, projects store the index
+  ...[['piano', 'Piano'], ['guitar-acoustic', 'Acoustic guitar'], ['guitar-nylon', 'Nylon guitar'], ['guitar-electric', 'Electric guitar'],
+    ['bass-electric', 'Electric bass'], ['contrabass', 'Contrabass'], ['harp', 'Harp'], ['xylophone', 'Xylophone'], ['violin', 'Violin'],
+    ['cello', 'Cello'], ['flute', 'Flute'], ['clarinet', 'Clarinet'], ['saxophone', 'Saxophone'], ['bassoon', 'Bassoon'], ['trumpet', 'Trumpet'],
+    ['french-horn', 'French horn'], ['trombone', 'Trombone'], ['tuba', 'Tuba'], ['organ', 'Pipe organ'], ['harmonium', 'Harmonium']]
+    .map(([real, n]) => ({ n, kind: 'real', real })),
 ];
 const LP_SAMPLE = 9, LP_GLIDE = 10, LP_ROOT = 60; // a sound plays unchanged on C4
 const LP_FITS = [['Fit loop', 0], ['½ bar', 2], ['1 bar', 4], ['2 bars', 8]]; // beats per chord (0 = spread over the loop)
@@ -113,6 +119,70 @@ function lpSampleNote(sb, m, len, off, L, R, amp) {
     R[off + i] += (sb.R[j] + (sb.R[j + 1] - sb.R[j]) * f) * g;
   }
 }
+/* ---------- Recorded instruments ---------- */
+// Samples from tonejs-instruments by Nicholaus P. Brosowsky (CC BY 3.0): every third semitone or so, shortened, mono MP3.
+// Loaded on first use; the service worker keeps them for offline use.
+let lpRealIndex = null;
+const lpRealSets = new Map(); // folder → Promise<{ sus, notes: [{ m, x }] }>
+const LP_HOLD = 8; // seconds a held instrument can sound (its recording is looped)
+function lpRealLoad(name) {
+  if (!lpRealSets.has(name)) {
+    const job = (async () => {
+      const get = async (url) => { const r = await fetch(url); if (!r.ok) throw new Error(url + ': ' + r.status); return r; };
+      lpRealIndex ||= get('/instruments/index.json').then((r) => r.json()).catch((e) => { lpRealIndex = null; throw e; });
+      const info = (await lpRealIndex)[name], ctx = new OfflineAudioContext(1, 1, SR);
+      const notes = await Promise.all(info.notes.map(async (m) => {
+        const ab = await ctx.decodeAudioData(await (await get(`/instruments/${name}/${m}.mp3`)).arrayBuffer());
+        let x = ab.getChannelData(0), pk = 0;
+        for (const v of x) pk = Math.max(pk, Math.abs(v));
+        let on = 0; while (on < x.length - 1 && Math.abs(x[on]) < pk * 0.003) on++; // skip the encoder's lead-in
+        x = x.subarray(Math.max(0, on - 24));
+        return { m, x: info.sus ? lpHold(x) : x };
+      }));
+      return { sus: info.sus, notes };
+    })();
+    job.catch(() => lpRealSets.delete(name)); // try again next time (e.g. back online)
+    lpRealSets.set(name, job);
+  }
+  return lpRealSets.get(name);
+}
+// Held instruments: repeat the steady middle of the recording with crossfades, so long notes keep sounding.
+function lpHold(x) {
+  const a = Math.round(x.length * 0.4), b = Math.round(x.length * 0.72), cf = Math.min(Math.round(0.08 * SR), (b - a) >> 2);
+  if (b - a < 4 * cf || cf < 16) return x;
+  const N = LP_HOLD * SR, out = new Float32Array(N);
+  out.set(x.subarray(0, b));
+  let w = b;
+  while (w < N) {
+    for (let j = 0; j < cf && w - cf + j < N; j++) { const t = j / cf; out[w - cf + j] = out[w - cf + j] * Math.cos(t * Math.PI / 2) + x[a + j] * Math.sin(t * Math.PI / 2); }
+    const seg = x.subarray(a + cf, b), m = Math.min(seg.length, N - w);
+    out.set(seg.subarray(0, m), w); w += m;
+  }
+  return out;
+}
+async function lpRealGet(S) {
+  try {
+    const known = lpRealSets.has(S.real);
+    if (!known) showStatus(`Loading ${S.n}…`, 0);
+    const set = await lpRealLoad(S.real);
+    if (!known) hideStatus();
+    return set;
+  } catch (e) { showStatus(`Could not load the ${S.n} recordings. Are you offline?`); return null; }
+}
+// One note from the nearest recorded note, played faster or slower. Plucked and struck instruments ring out
+// after the note (piano, guitar …); held ones (strings, winds) stop with it.
+function lpRealNote(set, m, len, off, L, R, amp) {
+  let s = set.notes[0];
+  for (const x of set.notes) if (Math.abs(x.m - m) < Math.abs(s.m - m)) s = x;
+  const rate = Math.pow(2, (m - s.m) / 12), x = s.x, rel = Math.round((set.sus ? 0.12 : 0.3) * SR);
+  const n = Math.min(Math.floor((x.length - 2) / rate), len + rel, L.length - off);
+  for (let i = 0; i < n; i++) {
+    const pos = i * rate, j = pos | 0, f = pos - j;
+    const y = (x[j] + (x[j + 1] - x[j]) * f) * amp * (i > len ? 1 - (i - len) / rel : 1);
+    L[off + i] += y; R[off + i] += y;
+  }
+}
+
 // The Chord Glide of a part, fitted to the loop: chords change on the beat, the last glides back into the first.
 function lpGlideData(D, p) {
   const beats = D.bars * 4, n = Math.max(0.25, glPlan({ ...p.glide, loop: true }).units); // Am*2 counts twice
@@ -148,6 +218,8 @@ async function lpRender(D, reps = 1, seamless = false) {
     if (!p.notes.length) continue;
     const sb = S.kind === 'sample' ? (p.sample ? await lpSampleBuf(p.sample) : null) : null;
     if (S.kind === 'sample' && !sb) continue;
+    const rs = S.kind === 'real' ? await lpRealGet(S) : null;
+    if (S.kind === 'real' && !rs) continue;
     for (let r = 0; r < copies; r++) p.notes.forEach((x) => { if (x.s < beats) all.push({ ...x, s: x.s + r * beats }); });
     if (S.kind === 'slide') { lpSlide(all, spb, n, b.L, b.R, amp); continue; }
     for (const x of all) {
@@ -155,6 +227,7 @@ async function lpRender(D, reps = 1, seamless = false) {
       if (off >= n) continue;
       if (S.kind === 'drums') lpDrum(x.m, off, b.L, b.R, amp * 1.3, rnd);
       else if (S.kind === 'sample') lpSampleNote(sb, x.m, p.gate ? len : null, off, b.L, b.R, amp * 1.1);
+      else if (S.kind === 'real') lpRealNote(rs, x.m, len, off, b.L, b.R, amp * 1.2);
       else if (S.kind === 'bass') lpBass(mtof(x.m), len, off, b.L, b.R, amp);
       else { // instruments of the Workshop, with a short release so notes end without a click
         const rel = Math.round(0.12 * SR), tmp = newBuf(len + rel);
@@ -348,7 +421,7 @@ async function lpPreview(part, m) {
   if (lp.play || S.kind === 'glide') return; // the loop is playing: don't interrupt it
   const one = { bpm: D.bpm, bars: 1, grid: D.grid, parts: [{ ...part, mute: false, notes: [{ s: 0, l: S.kind === 'slide' || S.kind === 'bass' ? 0.5 : 1, m }] }] };
   const b = await lpRender(one, 1, false);
-  if (!lp.play) playBuf(sliceBuf(b, 0, Math.min(bufLen(b) / SR, S.kind === 'sample' ? 4 : 1.5)));
+  if (!lp.play) playBuf(sliceBuf(b, 0, Math.min(bufLen(b) / SR, S.kind === 'sample' ? 4 : S.kind === 'real' ? 2.5 : 1.5)));
 }
 
 /* ---------- Editing ---------- */
@@ -436,7 +509,11 @@ function lpRefresh() {
   seg('lpGrid', LP_GRIDS, D.grid);
   $('lpParts').innerHTML = D.parts.map((p, i) => `<button class="chip lp-part${i === D.active ? ' active' : ''}${p.mute ? ' muted' : ''}" data-i="${i}" style="--pc:${TRACK_COLORS[i % TRACK_COLORS.length]}">${i + 1} · ${esc(lpPartName(p))}${p.notes.length ? ' · ' + p.notes.length : ''}</button>`).join('')
     + (D.parts.length < LP_MAX_PARTS ? '<button class="chip" data-i="add">＋ Part</button>' : '');
-  $('lpSound').innerHTML = LP_SOUNDS.map((s, i) => `<option value="${i}">${s.n}</option>`).join(''); $('lpSound').value = part.sound;
+  const opts = (f) => LP_SOUNDS.map((s, i) => (f(s) ? `<option value="${i}">${s.n}</option>` : '')).join('');
+  $('lpSound').innerHTML = `<optgroup label="Synth">${opts((s) => !s.kind || s.kind === 'bass' || s.kind === 'slide' || s.kind === 'drums')}</optgroup>`
+    + `<optgroup label="Recorded instruments">${opts((s) => s.kind === 'real')}</optgroup>`
+    + `<optgroup label="More">${opts((s) => s.kind === 'sample' || s.kind === 'glide')}</optgroup>`;
+  $('lpSound').value = part.sound;
   $('lpVol').value = part.vol; $('lpMute').classList.toggle('active', part.mute); $('lpMute').textContent = part.mute ? 'Muted' : 'Mute';
   $('lpDelPart').disabled = D.parts.length < 2;
   const has = D.parts.some((p) => p.notes.length || (lpKind(p) === 'glide' && p.glide));
@@ -488,6 +565,7 @@ function lpRefresh() {
     if (v === LP_SAMPLE) { $('lpSound').value = p.sound; lpChooseSound(p); return; } // changes only once a sound is chosen
     if (v === LP_GLIDE) { $('lpSound').value = p.sound; lpEditGlide(p, true); return; }
     pushHistory(); p.sound = v;
+    if (LP_SOUNDS[v].kind === 'real') lpRealGet(LP_SOUNDS[v]).then((set) => set && lpPreview(p, p.notes.length ? p.notes[0].m : 60)); // load now, let it be heard
     if (wasDrums !== lpIsDrums(p)) { p.notes = []; lp.vy = null; } // drum hits and notes don't translate into each other
     lpRefresh(); lpChanged();
   });

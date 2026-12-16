@@ -107,6 +107,7 @@ Listen is a browser app for making cinematic sound effects fast, without digging
 - Settings: **BPM** (type any tempo from 10 to 400, or pick a common one from the list), **1–8 bars**, **grid** (¼, ⅛, 1/16).
 - Play / stop, the position and undo / redo sit in the project bar, which stays at the top while you scroll.
 - Up to **four parts** play together, each with its own sound (E-piano, Bell, Pluck, Organ, Pad, Chip, Bass, Slide lead, Drums), volume and mute. Notes of the other parts show as grey ghost notes. **Drums** show named rows (kick, snare, clap, hats, tom, rim, crash). With **Slide lead**, notes that touch slide into each other.
+- **Recorded instruments**: Piano, acoustic, nylon and electric guitar, electric bass, contrabass, harp, xylophone, violin, cello, flute, clarinet, saxophone, bassoon, trumpet, French horn, trombone, tuba, pipe organ and harmonium. They are real recordings (a note about every third semitone, the notes in between are pitched from the nearest one). Each instrument loads on first use (about 0.2–1.3 MB) and then also works offline. Plucked and struck instruments ring out after the note; held ones (strings, winds, organs) sound as long as the note.
 - **Sounds as parts**: choose *Sound (Workshop, My Sounds …)* and pick a preset, a sound from My Sounds or a clip of the project (or make a new one in the Sound Workshop). It plays on every note like a sampler: C4 plays it as it is, other notes change its pitch. *Each note plays* the whole sound or only as long as the note. **Edit in Workshop** changes it and **Update loop part** brings it back.
 - **Chord Glide as a part**: choose *Chord glide* (or **Edit chords**) to type chords in Chord Glide. The part fits the loop: tempo and bars come from the Loop station, and *Each chord lasts* spreads the chords over the loop (*Fit loop*) or gives each ½, 1 or 2 bars. The last chord always glides back into the first. Its voices show as glowing lines with the chord names above the bars.
 - **＋ Loop** in the Sound Workshop and in Chord Glide adds the sound as a new part of the Loop station.
@@ -145,6 +146,7 @@ Clips made with the generator of v0.1.0 keep playing. They are still rendered by
 - `app.js`: synth engines, effects, timeline, projects, import/recording, export
 - `glide.js`: Chord Glide (voice leading, glide synth, piano roll editor)
 - `loop.js`: Loop station (pattern piano roll, drum and bass synths, loop rendering)
+- `instruments/`: recorded instrument samples (`<instrument>/<midi note>.mp3`, `index.json` lists the notes and whether an instrument is held), see `instruments/LICENSE.txt`
 - `sw.js`: service worker (offline cache, share target)
 - `site.webmanifest`: PWA manifest including `share_target`
 - `favicon.ico`, `android-chrome-192x192.png`, `android-chrome-512x512.png`: repo root
@@ -169,3 +171,6 @@ Without this file the app still works completely, but MP3 is greyed out in Expor
 ## Browser support
 
 Works in current Chrome, Edge, Firefox and Safari. Which video and audio formats can be read depends on the browser: MP3, WAV, AAC/M4A, MP4 and WebM work almost everywhere, while FLAC/Opus/OGG can be missing in older Safari versions. Sharing into the app (share target) is supported on Android with Chrome/Edge when the app is installed.
+
+## Credits
+- Recorded instruments: samples from [tonejs-instruments](https://github.com/nbrosowsky/tonejs-instruments) by Nicholaus P. Brosowsky, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/). Listen uses a selection of notes, converted to mono, shortened and re-encoded (see `instruments/LICENSE.txt`).

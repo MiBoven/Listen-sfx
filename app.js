@@ -5,7 +5,7 @@
    export. Everything runs client-side; no network requests.
    ===================================================================== */
 
-const APP_VERSION = '0.10.0';
+const APP_VERSION = '0.11.0';
 const SR = 48000;
 const $ = (id) => document.getElementById(id);
 

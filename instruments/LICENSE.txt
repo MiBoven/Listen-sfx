@@ -1,0 +1,11 @@
+Recorded instrument samples
+
+Source: tonejs-instruments by Nicholaus P. Brosowsky
+https://github.com/nbrosowsky/tonejs-instruments
+License of the samples: Creative Commons Attribution 3.0 (CC BY 3.0)
+https://creativecommons.org/licenses/by/3.0/
+
+Changes made for Listen: a selection of notes (about every third semitone),
+converted to mono, shortened (1.5–4 s) with a fade-out, level-matched per
+instrument and re-encoded as 96 kbit/s MP3. The upstream author notes that the
+recordings come from various public domain sources.
