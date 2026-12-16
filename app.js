@@ -5,7 +5,7 @@
    export. Everything runs client-side; no network requests.
    ===================================================================== */
 
-const APP_VERSION = '0.5.0';
+const APP_VERSION = '0.6.0';
 const SR = 48000;
 const $ = (id) => document.getElementById(id);
 
@@ -1616,6 +1616,7 @@ const selClip = () => (selectedId ? getClip(selectedId) : null);
 function srcKey(clip) {
   const s = clip.src;
   if (s.kind === 'design') return 'd:' + s.design.seed + ':' + JSON.stringify(curLayers(s.design));
+  if (s.kind === 'glide') return 'gl:' + JSON.stringify(s.glide);
   return s.kind === 'gen' ? 'g:' + s.engine + ':' + s.seed + ':' + JSON.stringify(s.params) : 'a:' + s.assetId;
 }
 function fullKey(clip) { return srcKey(clip) + '|' + JSON.stringify(clip.chain.filter((s) => s.on).map((s) => [s.type, s.params])); }
@@ -1625,6 +1626,7 @@ async function getSource(clip) {
   if (srcCache.has(k)) return srcCache.get(k);
   let b;
   if (clip.src.kind === 'design') b = renderDesign(curLayers(clip.src.design), clip.src.design.seed);
+  else if (clip.src.kind === 'glide') b = await renderGlide(clip.src.glide);
   else if (clip.src.kind === 'gen') b = generate(clip.src.engine, clip.src.params, clip.src.seed);
   else b = await loadAssetBuffer(clip.src.assetId);
   if (srcCache.size > 40) srcCache.delete(srcCache.keys().next().value);
@@ -2059,7 +2061,8 @@ function updateClipBar() {
   if (!c) return;
   const t = getTrack(c.trackId);
   $('clipTitle').textContent = c.name + ' · ' + clipDur(c).toFixed(2) + ' s · ' + t.name + (c.chain.filter((s) => s.on).length ? ' · ' + c.chain.filter((s) => s.on).length + ' effects' : '');
-  $('clipEdit').hidden = c.src.kind !== 'design';
+  $('clipEdit').hidden = c.src.kind !== 'design' && c.src.kind !== 'glide';
+  $('clipEdit').textContent = c.src.kind === 'glide' ? 'Edit chords' : 'Edit in Workshop';
   const ph = project.playhead;
   $('clipSplit').disabled = !(ph > c.start + 0.01 && ph < c.start + clipDur(c) - 0.01);
   $('clipTrim').disabled = !(selection && selection.b > c.start && selection.a < c.start + clipDur(c));
@@ -2146,7 +2149,11 @@ $('trkDel').addEventListener('click', () => {
 });
 
 /* ---------- Clip actions ---------- */
-$('clipEdit').addEventListener('click', () => { const c = selClip(); if (c && c.src.kind === 'design') openWorkshop(deepCopy(c.src.design), c.id); });
+$('clipEdit').addEventListener('click', () => {
+  const c = selClip(); if (!c) return;
+  if (c.src.kind === 'design') openWorkshop(deepCopy(c.src.design), c.id);
+  else if (c.src.kind === 'glide') openGlide(deepCopy(c.src.glide), c.id);
+});
 $('clipDel').addEventListener('click', () => {
   const c = selClip(); if (!c) return;
   pushHistory(); project.clips = project.clips.filter((x) => x !== c); selectedId = null; commit(); renderTransform();
@@ -2953,6 +2960,7 @@ async function renderLibItem(item) {
   let src;
   if (item.blob) { src = libBuffers.get(item.id) || await decodeBlob(item.blob); libBuffers.set(item.id, src); }
   else if (item.src.kind === 'design') src = renderDesign(curLayers(item.src.design), item.src.design.seed);
+  else if (item.src.kind === 'glide') src = await renderGlide(item.src.glide);
   else src = generate(item.src.engine, item.src.params, item.src.seed);
   let b = item.chain && item.chain.some((s) => s.on) ? await applyChain(src, item.chain) : src;
   if (item.trim && (item.trim.a || item.trim.b != null)) b = sliceBuf(b, item.trim.a || 0, item.trim.b ?? bufLen(b) / SR);
@@ -2966,7 +2974,8 @@ async function renderLibrary() {
     const row = document.createElement('div'); row.className = 'proj';
     row.innerHTML = '<button data-a="play" title="Play">▶</button><div class="info"><b></b><small></small></div><button data-a="add">＋ Track</button><button data-a="ren">Rename</button><button data-a="del">✕</button>';
     row.querySelector('b').textContent = it.name;
-    const kind = it.blob ? 'Audio' : it.src.kind === 'design' ? 'Workshop sound · ' + curLayers(it.src.design).length + ' layers' : 'Generated (v0.1)';
+    const kind = it.blob ? 'Audio' : it.src.kind === 'design' ? 'Workshop sound · ' + curLayers(it.src.design).length + ' layers'
+      : it.src.kind === 'glide' ? 'Chord glide · ' + it.src.glide.chords : 'Generated (v0.1)';
     row.querySelector('small').textContent = kind + (it.chain && it.chain.length ? ' · ' + it.chain.length + ' effects' : '') + ' · ' + new Date(it.created).toLocaleDateString();
     row.querySelectorAll('button').forEach((b) => b.addEventListener('click', async () => {
       const a = b.dataset.a;
@@ -3185,6 +3194,12 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 
 /* ---------- Keyboard (desktop) ---------- */
 document.addEventListener('keydown', (e) => {
+  if (!$('glide').hidden) { // Chord Glide editor
+    if (e.target.matches('input, select, textarea') || [...document.querySelectorAll('.modal-bg')].some((m) => !m.hidden)) return;
+    if (e.code === 'Space') { e.preventDefault(); $('glPlay').click(); }
+    else if (e.key === 'Escape') closeGlide();
+    return;
+  }
   if (!$('workshop').hidden) { // Sound Workshop has its own shortcuts
     if (e.target.matches('input, select, textarea') || [...document.querySelectorAll('.modal-bg')].some((m) => !m.hidden)) return;
     const m = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();

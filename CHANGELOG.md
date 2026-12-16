@@ -1,5 +1,13 @@
 # Changelog
 
+### 0.6.0 — 2026-12-16 — Chord Glide
+- New "Chord glide" in the Create tab: type chord names or tap an idea, and five voices slide smoothly from chord to chord
+- Automatic voice leading: every voice moves to the nearest note of the next chord; bass with sub octave
+- Piano roll view with keyboard, chord names, glowing glide lines, playhead and lit keys; drag a dot to move a single note
+- Choices for sound (Pad, Strings, Glass, Choir, Chip), length per chord, glide, start (Fan out / Straight) and space (Dry, Room, Hall)
+- Chord glide clips reopen with "Edit chords" and can be saved to My Sounds
+- Fixed: MP3 export could not find the encoder (wrong folder path); the encoder is now also cached for offline use
+
 ### 0.5.0 — 2026-12-02 — Rebuild from audio
 - New "Rebuild from audio" in the Sound Workshop: analyses up to 10 s from a file, the microphone, the selected clip or the timeline selection and rebuilds it with editable layers
 - Modes Auto / Voice / Tone / Noise and one-tap styles Natural / 16-bit / 8-bit / Robot

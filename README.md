@@ -46,6 +46,13 @@ Listen is a browser app for making cinematic sound effects fast, without digging
 - **Voice source**: stores how the timbre of the voice changes over time (a vocoder, 18 bands, 100 frames per second) instead of the audio itself. You choose what the voice is made of: *Saw* (clear robot), *Square* (8-bit console), *Thin pulse*, *Noise* (whisper) or *Sine*. *Formant* makes the character bigger or smaller without changing the pitch, and *Breath* controls S/T/H sounds. Changing the layer *Length* speeds the voice up or slows it down without changing its pitch.
 - **Sample rate** (Character section) is new for every layer: lower values give the grainy sound of old consoles.
 
+### Chord Glide
+- **🎹 Chord glide** in the Create tab: type a few chord names (`Am F C G`, `Bm F#7 A E`, `Cmaj7`, `Dsus2`, `C/E` …) or tap an idea (*Epic, Hopeful, Dreamy, Sad, Mystery, Space*, 🎲 *Random*).
+- Five voices (a bass with a sub octave plus four upper voices) slide smoothly from chord to chord. Each voice moves to the nearest note of the next chord, so the chords melt into each other.
+- Shown as a **piano roll**: keyboard on the left, chord names on top, one glowing line per voice, a yellow playhead and lit keys for the notes that sound. **Drag a dot** up or down to move that note; tap elsewhere to move the playhead.
+- Five choices, all buttons: **Sound** (Pad, Strings, Glass, Choir, Chip), **Length per chord** (1.5–5 s), **Glide** (Short, Medium, Long, Always), **Start** (*Fan out*: all voices start on one high note and spread into the first chord, or *Straight*) and **Space** (Dry, Room, Hall).
+- **Add to track** makes a clip that can be reopened with **Edit chords**; it can also be saved to My Sounds and used with Magic Transform like any other clip.
+
 ### My Sounds
 - A library shared by **all projects**: save sounds from the Workshop or any clip (*Save to My Sounds*, effect chain and trim included).
 - Play, add to the track, rename or delete saved sounds.
@@ -95,6 +102,8 @@ The layers are then mixed and normalized. The instruments are synthesized: E-pia
 
 Effect chains are re-rendered from the original source whenever a step changes, and rendered results are cached. Pitch and Stretch use a WSOLA time-stretcher. Reverb runs through a generated impulse response in an `OfflineAudioContext`. Imported and recorded audio is decoded with `decodeAudioData` and stored as a blob in IndexedDB (recordings and trimmed or video sources as WAV). Projects and *My Sounds* are stored there as well. WAV encoding is built in, and MP3 encoding uses the vendored [lamejs](https://github.com/zhuker/lamejs).
 
+Chord Glide picks the four upper notes of every chord by trying all close voicings that contain the chord tones and taking the one with the least total movement from the previous chord; the bass takes the root (or the note after a slash) nearest to the previous bass note. Glides use a smoothstep curve in semitones and end exactly when the next chord starts. Its hall is a fast Freeverb-style reverb (damped comb and allpass filters), so a whole progression renders in about a second.
+
 Clips made with the generator of v0.1.0 keep playing. They are still rendered by the old engines but can no longer be opened for editing.
 
 ## Files
@@ -102,21 +111,22 @@ Clips made with the generator of v0.1.0 keep playing. They are still rendered by
 - `index.html`: markup
 - `style.css`: styling
 - `app.js`: synth engines, effects, timeline, projects, import/recording, export
+- `glide.js`: Chord Glide (voice leading, glide synth, piano roll editor)
 - `sw.js`: service worker (offline cache, share target)
 - `site.webmanifest`: PWA manifest including `share_target`
 - `favicon.ico`, `android-chrome-192x192.png`, `android-chrome-512x512.png`: repo root
 - `icons/`: `favicon-16x16.png`, `favicon-32x32.png`, `apple-touch-icon.png`, `favicon.webp`, `og-image.png` (link preview without transparency)
-- `vendor/lamejs/lame.min.js`: MP3 encoder (**download it once**, see below)
+- `vendors/lamejs/lame.min.js`: MP3 encoder (**download it once**, see below)
 
 ## MP3 encoder (vendored, one-time download)
 
 Listen never loads anything from a CDN at runtime. Download the MP3 encoder once and commit it:
 
 1. Download **https://cdn.jsdelivr.net/npm/lamejs@1.2.1/lame.min.js**
-2. Save it as `vendor/lamejs/lame.min.js`
+2. Save it as `vendors/lamejs/lame.min.js`
 
 ```
-vendor/
+vendors/
 └── lamejs/
     └── lame.min.js
 ```

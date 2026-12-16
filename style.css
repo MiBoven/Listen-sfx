@@ -376,3 +376,13 @@ code { font-size: 12px; }
 
 /* dialogs that can open on top of other dialogs */
 #recModal, #pickModal, #textModal { z-index: 45; }
+
+/* ---------- Chord Glide ---------- */
+.gl-roll { position: relative; height: 340px; border-radius: 8px; overflow: hidden; background: #2c333d; }
+.gl-roll canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+#glOver { touch-action: none; cursor: pointer; }
+.gl-chord { font-size: 22px; font-weight: 700; min-width: 48px; text-align: right; }
+.gl-opts .label-main { margin-top: 10px; margin-bottom: 4px; }
+.gl-opts .label-main:first-child { margin-top: 0; }
+.gl-mix .hint .link { padding: 0 2px; font-size: 12.5px; }
+#glInfo.warn { color: var(--danger); }

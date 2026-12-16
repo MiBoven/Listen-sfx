@@ -133,6 +133,8 @@
     <button id="openWorkshop">🎛 Edit in Workshop</button>
   </div>
   <p class="hint">“Edit in Workshop” shows exactly how this sound is built from layers. “New sound” starts from a single sine wave.</p>
+  <button class="wide" id="glideBtn">🎹 Chord glide</button>
+  <p class="hint">Type a few chords (or tap an idea). Five voices slide smoothly from chord to chord, shown as a piano roll.</p>
 </section>
 
 <!-- Transform -->
@@ -222,6 +224,45 @@
   </div>
 </div>
 
+<!-- Chord Glide (full screen) -->
+<div class="workshop" id="glide" hidden>
+  <div class="ws-inner">
+    <div class="ws-top">
+      <button class="icon" id="glClose" title="Close" aria-label="Close">✕</button>
+      <h2>Chord Glide</h2>
+    </div>
+    <div class="card">
+      <div class="row"><label class="label-main" for="glName">Name</label><input type="text" id="glName"></div>
+      <div class="row"><label class="label-main" for="glChords">Chords</label><input type="text" id="glChords" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Am F C G"></div>
+      <div class="chips" id="glIdeas"></div>
+      <p class="hint" id="glInfo"></p>
+    </div>
+    <div class="mix gl-mix">
+      <div class="gl-roll"><canvas id="glRoll"></canvas><canvas id="glOver"></canvas></div>
+      <div class="mix-bar">
+        <button class="icon accent" id="glPlay" title="Play">▶</button>
+        <button class="icon" id="glStop" title="Stop">■</button>
+        <span class="time" id="glTime">0:00.00</span>
+        <span class="spacer"></span>
+        <span class="gl-chord" id="glChord"></span>
+      </div>
+      <p class="hint">Drag a dot up or down to move that note. Tap anywhere else to move the playhead. <button class="link" id="glReset">Reset moved notes</button></p>
+    </div>
+    <div class="card gl-opts">
+      <div class="label-main">Sound</div><div class="segment mini" id="glSound"></div>
+      <div class="label-main">Length per chord</div><div class="segment mini" id="glSec"></div>
+      <div class="label-main">Glide</div><div class="segment mini" id="glGlide"></div>
+      <div class="label-main">Start</div><div class="segment mini" id="glFan"></div>
+      <div class="label-main">Space</div><div class="segment mini" id="glSpace"></div>
+      <p class="hint">Chords you can type: C, Cm, C7, Cmaj7, Cm7, Csus2, Csus4, Cadd9, Cdim, Caug, C/E … with # or b (F#7, Bb). <b>Fan out</b> starts all voices on one high note and lets them spread into the first chord.</p>
+    </div>
+    <div class="btn-row ws-actions">
+      <button id="glSave">Save to My Sounds</button>
+      <button class="primary" id="glUse">Add to track</button>
+    </div>
+  </div>
+</div>
+
 <p class="status" id="status" hidden></p>
 
 <footer>Listen · v<span id="versionFooter"></span></footer>
@@ -283,7 +324,7 @@
         <option value="wav24">WAV · 24-bit</option>
       </select>
     </div>
-    <p class="hint" id="exMp3Hint" hidden>MP3 needs the encoder file <code>vendor/lamejs/lame.min.js</code>, which isn't installed yet — see the README. WAV works without it.</p>
+    <p class="hint" id="exMp3Hint" hidden>MP3 needs the encoder file <code>vendors/lamejs/lame.min.js</code>, which isn't installed yet — see the README. WAV works without it.</p>
     <div class="row"><label class="label-main" for="exChannels">Channels</label>
       <select id="exChannels"><option value="2">Stereo</option><option value="1">Mono</option></select>
     </div>
@@ -394,7 +435,8 @@
   </div>
 </div>
 
-<script src="vendor/lamejs/lame.min.js" onerror="window.__noLame=true"></script>
+<script src="vendors/lamejs/lame.min.js" onerror="window.__noLame=true"></script>
 <script src="app.js"></script>
+<script src="glide.js"></script>
 </body>
 </html>
