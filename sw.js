@@ -1,5 +1,5 @@
 // Listen service worker — offline support (stale-while-revalidate) and Web Share Target.
-const CACHE = 'listen-v0.11.0';
+const CACHE = 'listen-v0.12.0';
 const INST = 'listen-inst-1'; // recorded instruments: kept across app updates, loaded on first use
 const CORE = ['/', '/index.html', '/style.css', '/app.js', '/glide.js', '/loop.js', '/vendors/lamejs/lame.min.js', '/site.webmanifest', '/favicon.ico',
   '/android-chrome-192x192.png', '/android-chrome-512x512.png', '/icons/favicon-32x32.png', '/icons/favicon-16x16.png', '/icons/apple-touch-icon.png'];

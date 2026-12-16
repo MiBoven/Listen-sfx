@@ -5,7 +5,7 @@
    export. Everything runs client-side; no network requests.
    ===================================================================== */
 
-const APP_VERSION = '0.11.0';
+const APP_VERSION = '0.12.0';
 const SR = 48000;
 const $ = (id) => document.getElementById(id);
 
@@ -540,7 +540,14 @@ function generate(engineId, params, seed) {
 const SRC_TYPES = ['Sine', 'Triangle', 'Saw', 'Square', 'Noise', 'Notes', 'Voice']; // Voice only exists on rebuilt layers
 const T_SINE = 0, T_TRI = 1, T_SAW = 2, T_SQR = 3, T_NOISE = 4, T_NOTES = 5, T_VOICE = 6;
 const CARRIERS = ['Saw', 'Square', 'Thin pulse', 'Noise', 'Sine'];
-const INSTRUMENTS = ['E-piano', 'Bell', 'Pluck', 'Organ', 'Pad', 'Chip'];
+// Recorded instruments (folder in /instruments, label, held). Held ones (strings, winds, organs) sound as long as the note;
+// the others (piano, guitars, harp …) ring out. Only ever add at the end: projects store the index.
+const REAL_INSTS = [['piano', 'Piano', 0], ['guitar-acoustic', 'Acoustic guitar', 0], ['guitar-nylon', 'Nylon guitar', 0], ['guitar-electric', 'Electric guitar', 0],
+  ['bass-electric', 'Electric bass', 0], ['contrabass', 'Contrabass', 1], ['harp', 'Harp', 0], ['xylophone', 'Xylophone', 0], ['violin', 'Violin', 1],
+  ['cello', 'Cello', 1], ['flute', 'Flute', 1], ['clarinet', 'Clarinet', 1], ['saxophone', 'Saxophone', 1], ['bassoon', 'Bassoon', 1], ['trumpet', 'Trumpet', 1],
+  ['french-horn', 'French horn', 1], ['trombone', 'Trombone', 1], ['tuba', 'Tuba', 1], ['organ', 'Pipe organ', 1], ['harmonium', 'Harmonium', 1]];
+const REAL0 = 6; // INSTRUMENTS index of the first recorded instrument
+const INSTRUMENTS = ['E-piano', 'Bell', 'Pluck', 'Organ', 'Pad', 'Chip', ...REAL_INSTS.map((r) => '🎙 ' + r[1])]; // 🎙 = recorded
 const HARMONIES = ['Major', 'Minor', 'Pentatonic', 'Dreamy', 'Mysterious', 'Dark', 'Power'];
 const HARM_CHORD = [[0, 4, 7], [0, 3, 7], [0, 4, 7, 9], [0, 4, 7, 11, 14], [0, 4, 8], [0, 1, 6], [0, 7, 12]];
 const HARM_SCALE = [[0, 2, 4, 5, 7, 9, 11], [0, 2, 3, 5, 7, 8, 10], [0, 2, 4, 7, 9], [0, 2, 4, 6, 7, 9, 11], [0, 2, 4, 6, 8, 10], [0, 1, 3, 6, 7, 8, 11], [0, 7]];
@@ -575,7 +582,7 @@ const SECTIONS = [
       { k: 'breath', n: 'Breath', min: 0, max: 100, d: 60, u: '%', tip: 'How strongly S, T, H and other unvoiced sounds come through' });
     if (L.type === T_NOISE) d.push({ k: 'color', n: 'Noise color', opts: ['Bright', 'Medium', 'Dark'], d: 1, tip: 'Bright = hiss, sizzle · Medium = wind, surf · Dark = rumble, thunder' });
     if (L.type === T_NOTES) d.push(
-      { k: 'inst', n: 'Instrument', opts: INSTRUMENTS, d: 0, tip: 'E-piano = warm keys · Bell = glitter, chimes · Pluck = harp, guitar · Organ = steady · Pad = choir-like, soft · Chip = 8-bit' },
+      { k: 'inst', n: 'Instrument', opts: INSTRUMENTS, d: 0, tip: 'E-piano = warm keys · Bell = glitter, chimes · Pluck = harp, guitar · Organ = steady · Pad = choir-like, soft · Chip = 8-bit · 🎙 = recorded real instruments (piano, guitars, strings, winds …), loaded on first use' },
       { k: 'mode', n: 'Play', opts: ['Single', 'Chord', 'Arpeggio', 'Random'], d: 0, tip: 'Single = one note · Chord = notes together · Arpeggio = notes one after another, upwards · Random = scattered notes (sparkles)' },
       { k: 'harmony', n: 'Mood', opts: HARMONIES, d: 0, tip: 'Major = happy · Minor = sad · Pentatonic = can\'t sound wrong · Dreamy = floating · Mysterious = magic, unreal · Dark = threatening · Power = bold, open' },
       { k: 'density', n: 'Notes per s', min: 1, max: 40, d: 8, u: '/s', tip: 'Arpeggio and Random: how many notes per second' },
@@ -623,6 +630,13 @@ const shapeU = (u, curve) => Math.pow(u, Math.pow(2, curve / 40));
 function renderNote(inst, f, len, off, dstL, dstR, gl, gr, amp, pm, rnd) {
   const n = Math.min(len, dstL.length - off); if (n <= 0) return;
   const t0 = off / SR;
+  if (inst >= REAL0) { // recorded: silent until its notes are loaded, then the sound is drawn again
+    const name = (REAL_INSTS[inst - REAL0] || REAL_INSTS[0])[0], set = REAL_READY.get(name);
+    if (!set) { realRequest(name); return; }
+    const r = Math.min(n >> 2, Math.round(0.01 * SR));
+    realNote(set, f, n - r, r, off, dstL, dstR, gl, gr, amp * 1.4, pm);
+    return;
+  }
   switch (inst) {
     case 0: { // E-piano: 2-operator FM with a short metallic tine
       let cp = 0, mp = 0, tp = 0;
@@ -692,7 +706,96 @@ function renderNote(inst, f, len, off, dstL, dstR, gl, gr, amp, pm, rnd) {
     }
   }
 }
-const NOTE_TAIL = [2.5, 2.5, 2, 0, 0, 0]; // natural ring time for arpeggio/random notes (0 = gated)
+const NOTE_TAIL = [2.5, 2.5, 2, 0, 0, 0, ...REAL_INSTS.map((r) => (r[2] ? 0 : 2.5))]; // natural ring time for arpeggio/random notes (0 = gated)
+
+/* ---------- Recorded instruments (Notes source and Loop station) ---------- */
+// Samples from tonejs-instruments by Nicholaus P. Brosowsky (CC BY 3.0): every third semitone or so, shortened, mono MP3.
+// Loaded on first use; the service worker keeps them for offline use.
+let realIndex = null;
+const REAL_SETS = new Map(); // folder → Promise<{ sus, notes: [{ m, x }] }>
+const REAL_READY = new Map(); // folder → loaded set, for synchronous rendering
+const REAL_HOLD = 8; // seconds a held instrument can sound (its recording is looped)
+function realLoad(name) {
+  if (!REAL_SETS.has(name)) {
+    const job = (async () => {
+      const get = async (url) => { const r = await fetch(url); if (!r.ok) throw new Error(url + ': ' + r.status); return r; };
+      realIndex ||= get('/instruments/index.json').then((r) => r.json()).catch((e) => { realIndex = null; throw e; });
+      const info = (await realIndex)[name], ctx = new OfflineAudioContext(1, 1, SR);
+      const notes = await Promise.all(info.notes.map(async (m) => {
+        const ab = await ctx.decodeAudioData(await (await get(`/instruments/${name}/${m}.mp3`)).arrayBuffer());
+        let x = ab.getChannelData(0), pk = 0;
+        for (const v of x) pk = Math.max(pk, Math.abs(v));
+        let on = 0; while (on < x.length - 1 && Math.abs(x[on]) < pk * 0.003) on++; // skip the encoder's lead-in
+        x = x.subarray(Math.max(0, on - 24));
+        return { m, x: info.sus ? realHold(x) : x };
+      }));
+      const set = { sus: info.sus, notes };
+      REAL_READY.set(name, set);
+      return set;
+    })();
+    job.catch(() => REAL_SETS.delete(name)); // try again next time (e.g. back online)
+    REAL_SETS.set(name, job);
+  }
+  return REAL_SETS.get(name);
+}
+// Held instruments: repeat the steady middle of the recording with crossfades, so long notes keep sounding.
+function realHold(x) {
+  const a = Math.round(x.length * 0.4), b = Math.round(x.length * 0.72), cf = Math.min(Math.round(0.08 * SR), (b - a) >> 2);
+  if (b - a < 4 * cf || cf < 16) return x;
+  const N = REAL_HOLD * SR, out = new Float32Array(N);
+  out.set(x.subarray(0, b));
+  let w = b;
+  while (w < N) {
+    for (let j = 0; j < cf && w - cf + j < N; j++) { const t = j / cf; out[w - cf + j] = out[w - cf + j] * Math.cos(t * Math.PI / 2) + x[a + j] * Math.sin(t * Math.PI / 2); }
+    const seg = x.subarray(a + cf, b), m = Math.min(seg.length, N - w);
+    out.set(seg.subarray(0, m), w); w += m;
+  }
+  return out;
+}
+// Loads with a status message; null when it fails (offline and not cached yet).
+async function realGet(name) {
+  const label = (REAL_INSTS.find((r) => r[0] === name) || [name, name])[1];
+  try {
+    const known = REAL_READY.has(name);
+    if (!known) showStatus(`Loading ${label}…`, 0);
+    const set = await realLoad(name);
+    if (!known) hideStatus();
+    return set;
+  } catch (e) { showStatus(`Could not load the ${label} recordings. Are you offline?`); return null; }
+}
+// Synchronous renders (Sound Workshop) ask for a missing instrument; once loaded, cached renders are dropped and drawn again.
+const realAsked = new Set();
+function realRequest(name) {
+  if (realAsked.has(name)) return;
+  realAsked.add(name);
+  realGet(name).then((set) => {
+    realAsked.delete(name);
+    if (!set) return;
+    lastRender = { key: '', buf: null }; layerCache.clear();
+    if (ws.design && !$('workshop').hidden) { drawWsWave(); autoPlay(); }
+  });
+}
+// Loads every recorded instrument a design uses (before an asynchronous render).
+async function realEnsure(layers) {
+  const names = [...new Set((layers || []).filter((L) => L.type === T_NOTES && L.inst >= REAL0).map((L) => (REAL_INSTS[L.inst - REAL0] || REAL_INSTS[0])[0]))];
+  await Promise.all(names.map(realGet));
+}
+// One note from the nearest recorded note, played faster or slower (pm = pitch multiplier over absolute time).
+// It sounds for len samples, then fades over rel (or ends earlier with the recording).
+function realNote(set, f, len, rel, off, dstL, dstR, gl, gr, amp, pm = () => 1) {
+  const fm = 69 + 12 * Math.log2(f / 440);
+  let s = set.notes[0];
+  for (const x of set.notes) if (Math.abs(x.m - fm) < Math.abs(s.m - fm)) s = x;
+  const x = s.x, base = f / mtof(s.m), t0 = off / SR, n = Math.min(len + rel, dstL.length - off);
+  let pos = 0, rate = base;
+  for (let i = 0; i < n; i++) {
+    if ((i & 31) === 0) rate = base * pm(t0 + i / SR);
+    const j = pos | 0; if (j >= x.length - 1) break;
+    const y = (x[j] + (x[j + 1] - x[j]) * (pos - j)) * amp * (i > len ? 1 - (i - len) / rel : 1);
+    dstL[off + i] += y * gl; dstR[off + i] += y * gr;
+    pos += rate;
+  }
+}
 
 function renderNotes(P, dstL, dstR, rnd, vibFn) {
   const n = dstL.length, dur = n / SR, w = P.width / 100;
@@ -1626,7 +1729,7 @@ async function getSource(clip) {
   const k = srcKey(clip);
   if (srcCache.has(k)) return srcCache.get(k);
   let b;
-  if (clip.src.kind === 'design') b = renderDesign(curLayers(clip.src.design), clip.src.design.seed);
+  if (clip.src.kind === 'design') { await realEnsure(curLayers(clip.src.design)); b = renderDesign(curLayers(clip.src.design), clip.src.design.seed); }
   else if (clip.src.kind === 'glide') b = await renderGlide(clip.src.glide);
   else if (clip.src.kind === 'loop') b = await lpRender(clip.src.loop, clip.src.reps);
   else if (clip.src.kind === 'gen') b = generate(clip.src.engine, clip.src.params, clip.src.seed);
@@ -2473,7 +2576,8 @@ function renderDesignCached(layers, seed, only = -1) {
   if (lastRender.key !== key) lastRender = { key, buf: renderDesign(layers, seed, only) };
   return lastRender.buf;
 }
-function previewDesign(d, only = -1) {
+async function previewDesign(d, only = -1) {
+  await realEnsure(curLayers(d));
   try { playBuf(renderDesignCached(curLayers(d), d.seed, only)); } catch (e) { console.error(e); showStatus('Could not create this sound'); }
 }
 // Nudge every continuous control a little (timing stays as it is)
@@ -2759,7 +2863,7 @@ function previewNote(inst, m) {
 }
 function notePicker(L, li) {
   const box = document.createElement('div'); box.className = 'notepick';
-  const view = ws.npView[L.id] || (L.inst === 2 ? 'strings' : 'keys');
+  const view = ws.npView[L.id] || ([2, REAL0 + 1, REAL0 + 2, REAL0 + 3, REAL0 + 4].includes(L.inst) ? 'strings' : 'keys');
   box.innerHTML = `<div class="label-main">Notes <span class="muted">— pick your own, or leave empty for automatic notes</span></div>
     <div class="row"><input type="text" placeholder="e.g. C E G · Am · G7 · A3 · Fis"><button class="np-clear">Clear</button></div>
     <div class="segment mini np-tabs"><button data-v="keys">Keyboard</button><button data-v="strings">Strings</button></div>
@@ -2992,7 +3096,7 @@ async function libPut(item) { item.id ||= uid(); item.created ||= Date.now(); aw
 async function renderLibItem(item) {
   let src;
   if (item.blob) { src = libBuffers.get(item.id) || await decodeBlob(item.blob); libBuffers.set(item.id, src); }
-  else if (item.src.kind === 'design') src = renderDesign(curLayers(item.src.design), item.src.design.seed);
+  else if (item.src.kind === 'design') { await realEnsure(curLayers(item.src.design)); src = renderDesign(curLayers(item.src.design), item.src.design.seed); }
   else if (item.src.kind === 'glide') src = await renderGlide(item.src.glide);
   else if (item.src.kind === 'loop') src = await lpRender(item.src.loop, item.src.reps);
   else src = generate(item.src.engine, item.src.params, item.src.seed);

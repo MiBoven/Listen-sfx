@@ -1,5 +1,11 @@
 # Changelog
 
+### 0.12.0 — 2026-12-16 — Recorded instruments in the Sound Workshop
+- The 20 recorded instruments (🎙 Piano, guitars, strings, winds, brass, organs …) are now also instruments of the Notes source in the Sound Workshop
+- They follow glide and vibrato, and work with single notes, chords, arpeggios and random notes; guitars open the fretboard note picker
+- A layer that uses one loads it on first use and redraws once it is there; clips, exports and My Sounds wait for the recordings
+- The loader is shared by the Sound Workshop and the Loop station
+
 ### 0.11.0 — 2026-12-16 — Recorded instruments in the Loop station
 - 20 recorded instruments as Loop station sounds: piano, guitars, basses, harp, xylophone, strings, winds, brass, pipe organ, harmonium
 - Loaded on first use and kept for offline use (own cache that survives app updates)
