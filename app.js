@@ -5,7 +5,7 @@
    export. Everything runs client-side; no network requests.
    ===================================================================== */
 
-const APP_VERSION = '0.8.0';
+const APP_VERSION = '0.9.0';
 const SR = 48000;
 const $ = (id) => document.getElementById(id);
 
@@ -3298,6 +3298,7 @@ function setProjectMode(m) {
   if (m !== 'loop' && lp.play) stopPlayback();
   document.querySelectorAll('#modeTabs .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.mode === m));
   $('trackCard').hidden = m === 'loop'; $('loopCard').hidden = m !== 'loop';
+  $('lpTransport').hidden = m !== 'loop'; // play / stop stay in the sticky project bar
   if (m === 'loop') lpRefresh(); else drawTimeline();
 }
 $('modeTabs').addEventListener('click', (e) => { const b = e.target.closest('.seg-btn'); if (b) setProjectMode(b.dataset.mode); });

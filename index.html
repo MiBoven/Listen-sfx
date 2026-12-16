@@ -69,6 +69,11 @@
   <button class="icon sm" id="homeBtn" title="All projects" aria-label="All projects">‹</button>
   <button class="project-name" id="projectName" title="Rename project">Untitled</button>
   <span class="save-state" id="saveState"></span>
+  <span class="lp-transport" id="lpTransport" hidden>
+    <button class="icon sm accent" id="lpPlay" title="Play / pause the loop (Space)" aria-label="Play">▶</button>
+    <button class="icon sm" id="lpStop" title="Back to the start" aria-label="Stop">■</button>
+    <span class="time" id="lpTime">1.1</span>
+  </span>
   <button class="icon sm" id="undoBtn" title="Undo" aria-label="Undo">↶</button>
   <button class="icon sm" id="redoBtn" title="Redo" aria-label="Redo">↷</button>
 </div>
@@ -82,11 +87,8 @@
 <!-- Loop Station -->
 <section class="card loop-card" id="loopCard" hidden>
   <div class="lp-top">
-    <button class="icon accent" id="lpPlay" title="Play / pause the loop" aria-label="Play">▶</button>
-    <button class="icon" id="lpStop" title="Back to the start" aria-label="Stop">■</button>
-    <span class="time" id="lpTime">1.1</span>
-    <span class="spacer"></span>
-    <label class="lp-bpm"><input type="number" id="lpBpm" min="40" max="240" step="1"> BPM</label>
+    <label class="lp-bpm"><input type="number" id="lpBpm" min="10" max="400" step="1" inputmode="numeric"> BPM</label>
+    <select id="lpBpmPick" class="lp-bpm-pick" title="Common tempos"></select>
   </div>
   <div class="lp-row">
     <div class="segment mini" id="lpBars"></div>
@@ -195,7 +197,7 @@
   </div>
   <p class="hint">“Edit in Workshop” shows exactly how this sound is built from layers. “New sound” starts from a single sine wave.</p>
   <button class="wide" id="glideBtn">🎹 Chord glide</button>
-  <p class="hint">Type a few chords (or tap an idea). Five voices slide smoothly from chord to chord, shown as a piano roll.</p>
+  <p class="hint">Type a few chords (or tap an idea). 2–8 voices slide smoothly from chord to chord, shown as a piano roll.</p>
 </section>
 
 <!-- Transform -->
@@ -315,7 +317,8 @@
       <p class="hint">Drag a dot up or down to move that note. Tap anywhere else to move the playhead. <button class="link" id="glReset">Reset moved notes</button></p>
     </div>
     <div class="card gl-opts">
-      <div class="label-main">Sound</div><div class="segment mini" id="glSound"></div>
+      <div class="label-main">Sound</div><div class="segment mini gl-sounds" id="glSound"></div>
+      <div class="label-main">Keys at once <span class="muted">(bass + voices above it)</span></div><div class="segment mini" id="glVoices"></div>
       <p class="hint gl-part-hint" id="glPartHint" hidden></p>
       <div id="glTimeBox">
         <div class="label-main">Length per chord</div><div class="segment mini" id="glSec"></div>

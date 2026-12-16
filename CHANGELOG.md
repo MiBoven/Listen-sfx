@@ -1,5 +1,12 @@
 # Changelog
 
+### 0.9.0 — 2026-12-16 — More Chord Glide sounds, free tempo
+- Chord Glide: *Keys at once* sets how many notes are held together (2–8, default 5)
+- Chord Glide: seven new sounds — Organ, Brass, Supersaw, Flute, Soft, Dark, Ooh
+- Chord Glide: 🎲 Random makes a chosen number of chords (2–16) or any number
+- Loop station: any tempo from 10 to 400 BPM, plus a list of common tempos
+- The project bar (undo / redo, and play / stop / position in the Loop station) stays at the top while scrolling
+
 ### 0.8.0 — 2026-12-16 — Sounds and chord glides in the Loop station
 - New part type "Sound": any preset, Workshop sound, My Sounds item or clip plays on the notes like a sampler (C4 = original pitch), whole sound or note length
 - New part type "Chord glide": chords fitted to the loop's tempo (spread over the loop or ½ / 1 / 2 bars per chord), shown as glowing lines with chord names

@@ -20,6 +20,8 @@ const LP_SAMPLE = 9, LP_GLIDE = 10, LP_ROOT = 60; // a sound plays unchanged on 
 const LP_FITS = [['Fit loop', 0], ['½ bar', 2], ['1 bar', 4], ['2 bars', 8]]; // beats per chord (0 = spread over the loop)
 const LP_DRUMS = [['Crash', 49], ['Open hat', 46], ['Closed hat', 42], ['Clap', 39], ['Snare', 38], ['Rim', 37], ['Tom', 45], ['Kick', 36]];
 const LP_BARS = [1, 2, 4, 8], LP_GRIDS = [[1, '¼'], [2, '⅛'], [4, '1/16']], LP_REPS = [1, 2, 4, 8];
+const LP_BPM_MIN = 10, LP_BPM_MAX = 400;
+const LP_BPMS = [[60, 'slow'], [70, 'ballad'], [80, ''], [90, 'hip-hop'], [100, ''], [110, ''], [120, 'pop'], [128, 'house'], [140, 'trap, dubstep'], [150, ''], [160, ''], [174, 'drum & bass']];
 const LP_LO = 24, LP_HI = 96, LP_ROW = 14, LP_DROW = 30, LP_RULER = 22, LP_MAX_PARTS = 4;
 const lpKind = (p) => LP_SOUNDS[p.sound].kind || 'inst';
 const lpIsDrums = (p) => lpKind(p) === 'drums';
@@ -279,7 +281,7 @@ function lpGlideLines(c, G, p, active) {
   const P = glPlan(lpGlideData(G.D, p)); if (!P.chords.length) return;
   const spb = 60 / G.D.bpm, x0 = Math.max(G.KB, G.x(0)), x1 = Math.min(G.W, G.x(G.beats));
   P.notes.forEach((n, v) => {
-    const segs = glPath(P, v), col = GL_COLORS[v];
+    const segs = glPath(P, v), col = glColor(v, P.notes.length);
     c.beginPath();
     for (let x = x0; x <= x1; x += 2) {
       const t = (G.b(x) * spb) % P.cycle, y = G.y(glMidiAt(segs, t)) + G.rowH / 2;
@@ -426,6 +428,9 @@ function lpRefresh() {
   const D = lpData(); D.active = clamp(D.active, 0, D.parts.length - 1);
   const part = D.parts[D.active];
   $('lpBpm').value = D.bpm;
+  $('lpBpmPick').innerHTML = `<option value="">${LP_BPMS.some(([v]) => v === D.bpm) ? 'Common tempos' : D.bpm + ' BPM (own)'}</option>`
+    + LP_BPMS.map(([v, l]) => `<option value="${v}">${v} BPM${l ? ' · ' + esc(l) : ''}</option>`).join('');
+  $('lpBpmPick').value = LP_BPMS.some(([v]) => v === D.bpm) ? D.bpm : '';
   const seg = (id, items, cur) => { $(id).innerHTML = items.map(([v, l]) => `<button data-v="${v}" class="${v === cur ? 'active' : ''}">${l}</button>`).join(''); };
   seg('lpBars', LP_BARS.map((b) => [b, b + (b === 1 ? ' bar' : ' bars')]), D.bars);
   seg('lpGrid', LP_GRIDS, D.grid);
@@ -460,11 +465,13 @@ function lpRefresh() {
   lpPointer();
   $('lpPlay').addEventListener('click', () => (lp.play ? lpPause() : lpStart()));
   $('lpStop').addEventListener('click', () => { stopPlayback(); lp.pos = 0; lpOverlay(); });
-  $('lpBpm').addEventListener('change', () => {
-    const v = clamp(Math.round(+$('lpBpm').value) || 100, 40, 240), D = lpData();
+  const setBpm = (raw) => {
+    const v = clamp(Math.round(+raw) || 100, LP_BPM_MIN, LP_BPM_MAX), D = lpData();
     if (v !== D.bpm) { pushHistory(); D.bpm = v; lp.pos = 0; }
-    $('lpBpm').value = v; lpChanged();
-  });
+    scheduleSave(); lpRefresh(); // redraws and restarts playback when the tempo changed
+  };
+  $('lpBpm').addEventListener('change', () => setBpm($('lpBpm').value));
+  $('lpBpmPick').addEventListener('change', () => { if ($('lpBpmPick').value) setBpm($('lpBpmPick').value); });
   $('lpBars').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return; const D = lpData(), v = +b.dataset.v; if (v === D.bars) return;
     pushHistory(); D.bars = v; lp.pos = Math.min(lp.pos, lpCycle() - 0.001); lpRefresh(); lpChanged();

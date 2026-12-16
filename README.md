@@ -52,11 +52,12 @@ Listen is a browser app for making cinematic sound effects fast, without digging
 - **Sample rate** (Character section) is new for every layer: lower values give the grainy sound of old consoles.
 
 ### Chord Glide
-- **🎹 Chord glide** in the Create tab: type a few chord names (`Am F C G`, `Dm Bb F C`, `Cmaj7`, `Dsus2`, `C/E` …) or tap an idea (*Epic, Hopeful, Dreamy, Sad, Mystery, Space*, 🎲 *Random*).
-- Five voices (a bass with a sub octave plus four upper voices) slide smoothly from chord to chord. Each voice moves to the nearest note of the next chord, so the chords melt into each other.
+- **🎹 Chord glide** in the Create tab: type a few chord names (`Am F C G`, `Dm Bb F C`, `Cmaj7`, `Dsus2`, `C/E` …) or tap an idea (*Epic, Hopeful, Dreamy, Sad, Mystery, Space*, 🎲 *Random* with a chosen number of chords, 2–16, or any number).
+- Five voices by default (a bass with a sub octave plus four upper voices; *Keys at once* sets 2–8) slide smoothly from chord to chord. Each voice moves to the nearest note of the next chord, so the chords melt into each other.
 - Shown as a **piano roll**: keyboard on the left, chord names on top, one glowing line per voice, a yellow playhead and lit keys for the notes that sound. **Drag a dot** up or down to move that note; tap elsewhere to move the playhead.
 - The choices are all buttons:
-  - **Sound**: Pad, Strings, Glass, Choir, Chip
+  - **Sound**: Pad, Strings, Glass, Choir, Chip, Organ, Brass, Supersaw, Flute, Soft, Dark, Ooh
+  - **Keys at once**: 2–8 notes held together (the bass plus 1–7 voices above it)
   - **Length per chord**: 1.5–5 s
   - **Glide**: Short, Medium, Long, Always
   - **Loop**: the last chord glides back into the first, so the sound repeats without a gap. The preview plays it endlessly; on the track, duplicate the clip to repeat it.
@@ -98,10 +99,11 @@ Listen is a browser app for making cinematic sound effects fast, without digging
 ### Loop station
 - Switch a project between **〰 Track** (the waveform timeline) and **▦ Loop station**: a piano roll with bars and beats, like the pattern editor of a DAW.
 - **Tap** the grid to place a note, **tap a note** to remove it, **drag** a note to move it and drag its right edge to make it longer. New notes get the last length you used. Drag empty space (or use the mouse wheel) to scroll.
-- Settings: **BPM**, **1–8 bars**, **grid** (¼, ⅛, 1/16).
+- Settings: **BPM** (type any tempo from 10 to 400, or pick a common one from the list), **1–8 bars**, **grid** (¼, ⅛, 1/16).
+- Play / stop, the position and undo / redo sit in the project bar, which stays at the top while you scroll.
 - Up to **four parts** play together, each with its own sound (E-piano, Bell, Pluck, Organ, Pad, Chip, Bass, Slide lead, Drums), volume and mute. Notes of the other parts show as grey ghost notes. **Drums** show named rows (kick, snare, clap, hats, tom, rim, crash). With **Slide lead**, notes that touch slide into each other.
 - **Sounds as parts**: choose *Sound (Workshop, My Sounds …)* and pick a preset, a sound from My Sounds or a clip of the project (or make a new one in the Sound Workshop). It plays on every note like a sampler: C4 plays it as it is, other notes change its pitch. *Each note plays* the whole sound or only as long as the note. **Edit in Workshop** changes it and **Update loop part** brings it back.
-- **Chord Glide as a part**: choose *Chord glide* (or **Edit chords**) to type chords in Chord Glide. The part fits the loop: tempo and bars come from the Loop station, and *Each chord lasts* spreads the chords over the loop (*Fit loop*) or gives each ½, 1 or 2 bars. The last chord always glides back into the first. Its five voices show as glowing lines with the chord names above the bars.
+- **Chord Glide as a part**: choose *Chord glide* (or **Edit chords**) to type chords in Chord Glide. The part fits the loop: tempo and bars come from the Loop station, and *Each chord lasts* spreads the chords over the loop (*Fit loop*) or gives each ½, 1 or 2 bars. The last chord always glides back into the first. Its voices show as glowing lines with the chord names above the bars.
 - **＋ Loop** in the Sound Workshop and in Chord Glide adds the sound as a new part of the Loop station.
 - ▶ plays the loop endlessly; changes are heard right away.
 - **Add to track** turns the loop into a clip that repeats it 1×, 2×, 4× or 8×. **Edit loop** on such a clip brings it back into the Loop station (**Update clip**).

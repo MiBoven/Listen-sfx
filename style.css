@@ -70,7 +70,9 @@ button.icon.active { background: var(--accent-soft); border-color: var(--accent)
 button.icon:disabled { opacity: .35; cursor: default; }
 
 /* ---------- Project bar ---------- */
-.project-bar { display: flex; align-items: center; gap: 8px; margin-bottom: 10px; }
+.project-bar { display: flex; align-items: center; gap: 8px; margin: -6px 0 10px; padding: 6px 0; position: sticky; top: 0; z-index: 8; background: var(--bg); }
+.lp-transport { display: flex; align-items: center; gap: 6px; }
+.lp-transport .time { font-variant-numeric: tabular-nums; font-size: 14px; font-weight: 600; min-width: 40px; }
 .project-name {
   flex: 1; min-width: 0; text-align: left; background: none; border: none; color: var(--text);
   font-size: 15px; font-weight: 600; padding: 4px 0; cursor: pointer;
@@ -384,6 +386,10 @@ code { font-size: 12px; }
 .gl-chord { font-size: 22px; font-weight: 700; min-width: 48px; text-align: right; }
 .gl-opts .label-main { margin-top: 10px; margin-bottom: 4px; }
 .gl-opts .label-main:first-child { margin-top: 0; }
+.gl-sounds { flex-wrap: wrap; }
+.gl-sounds button { flex: 1 0 calc(25% - 3px); }
+.gl-rnd { display: inline-flex; gap: 4px; align-items: center; }
+.gl-rnd select { width: auto; padding: 4px 6px; font-size: 12.5px; }
 .gl-mix .hint .link { padding: 0 2px; font-size: 12.5px; }
 #glInfo.warn { color: var(--danger); }
 .gl-from { margin-top: 8px; }
@@ -398,7 +404,7 @@ code { font-size: 12px; }
 #modeTabs { margin-bottom: 10px; }
 .loop-card { padding: 10px 12px 14px; }
 .lp-top { display: flex; align-items: center; gap: 8px; }
-.lp-top .time { font-variant-numeric: tabular-nums; font-size: 15px; font-weight: 600; min-width: 44px; }
+.lp-bpm-pick { flex: 1; min-width: 0; }
 .lp-bpm { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-secondary); font-weight: 600; }
 .lp-bpm input { width: 66px; flex: none; padding: 6px 8px; }
 .lp-row { display: flex; gap: 8px; margin: 10px 0; }
