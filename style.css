@@ -289,6 +289,10 @@ body.ws-open { overflow: hidden; }
 .layer-wave small { display: block; font-size: 11px; color: var(--text-secondary); margin-top: 2px; }
 .notepick { margin-top: 10px; padding-top: 10px; border-top: 1px dashed var(--border); }
 .notepick .row { margin-top: 8px; }
+.np-pads { display: grid; grid-template-columns: repeat(auto-fill, minmax(96px, 1fr)); gap: 6px; margin-top: 8px; }
+.np-pads button { background: var(--surface-2); border: 1px solid var(--border); color: var(--text); border-radius: 8px; padding: 12px 6px; font-size: 13px; font-weight: 600; cursor: pointer; }
+.np-pads button.on { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+.np-pads button i { font-style: normal; font-size: 11px; opacity: .8; }
 .notepick .row button { background: var(--surface-2); border: 1px solid var(--border); color: var(--text); border-radius: 8px; padding: 8px 10px; cursor: pointer; }
 .np-tabs { margin-top: 8px; }
 .kb-nav { display: flex; align-items: center; justify-content: space-between; margin: 8px 0 6px; font-size: 12.5px; color: var(--text-secondary); }

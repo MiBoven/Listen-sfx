@@ -5,7 +5,7 @@
    export. Everything runs client-side; no network requests.
    ===================================================================== */
 
-const APP_VERSION = '0.13.0';
+const APP_VERSION = '0.14.0';
 const SR = 48000;
 const $ = (id) => document.getElementById(id);
 
@@ -547,7 +547,24 @@ const REAL_INSTS = [['piano', 'Piano', 0], ['guitar-acoustic', 'Acoustic guitar'
   ['cello', 'Cello', 1], ['flute', 'Flute', 1], ['clarinet', 'Clarinet', 1], ['saxophone', 'Saxophone', 1], ['bassoon', 'Bassoon', 1], ['trumpet', 'Trumpet', 1],
   ['french-horn', 'French horn', 1], ['trombone', 'Trombone', 1], ['tuba', 'Tuba', 1], ['organ', 'Pipe organ', 1], ['harmonium', 'Harmonium', 1]];
 const REAL0 = 6; // INSTRUMENTS index of the first recorded instrument
-const INSTRUMENTS = ['E-piano', 'Bell', 'Pluck', 'Organ', 'Pad', 'Chip', ...REAL_INSTS.map((r) => '🎙 ' + r[1])]; // 🎙 = recorded
+// The Notes source lists the recorded instruments and then the drum kit (again: only ever add at the end).
+const REAL_LIST = [...REAL_INSTS, ['drums-acoustic', 'Acoustic drums', 0]];
+const DRUM_INST = REAL0 + REAL_INSTS.length; // INSTRUMENTS index of the acoustic drum kit
+// Drum pads of the kit (General MIDI note numbers, the same as in the Loop station)
+const KIT_PADS = [['Kick', 36], ['Snare', 38], ['Rimshot', 39], ['Side stick', 37], ['Closed hat', 42], ['Open hat', 46],
+  ['Ride', 51], ['Crash', 49], ['High tom', 48], ['Tom', 45], ['Floor tom', 41]];
+const kitName = (m) => (KIT_PADS.find((k) => k[1] === kitKey(m)) || ['?'])[0];
+// Any note → a drum of the kit: its own number, otherwise folded into the kit's octave and the nearest drum (C4 = high tom).
+function kitKey(m) {
+  m = Math.round(m);
+  if (KIT_PADS.some((k) => k[1] === m)) return m;
+  while (m > 51) m -= 12;
+  while (m < 36) m += 12;
+  let best = 36;
+  for (const [, k] of KIT_PADS) if (Math.abs(k - m) < Math.abs(best - m)) best = k;
+  return best;
+}
+const INSTRUMENTS = ['E-piano', 'Bell', 'Pluck', 'Organ', 'Pad', 'Chip', ...REAL_LIST.map((r) => '🎙 ' + r[1])]; // 🎙 = recorded
 const HARMONIES = ['Major', 'Minor', 'Pentatonic', 'Dreamy', 'Mysterious', 'Dark', 'Power'];
 const HARM_CHORD = [[0, 4, 7], [0, 3, 7], [0, 4, 7, 9], [0, 4, 7, 11, 14], [0, 4, 8], [0, 1, 6], [0, 7, 12]];
 const HARM_SCALE = [[0, 2, 4, 5, 7, 9, 11], [0, 2, 3, 5, 7, 8, 10], [0, 2, 4, 7, 9], [0, 2, 4, 6, 7, 9, 11], [0, 2, 4, 6, 8, 10], [0, 1, 3, 6, 7, 8, 11], [0, 7]];
@@ -631,9 +648,14 @@ function renderNote(inst, f, len, off, dstL, dstR, gl, gr, amp, pm, rnd) {
   const n = Math.min(len, dstL.length - off); if (n <= 0) return;
   const t0 = off / SR;
   if (inst >= REAL0) { // recorded: silent until its notes are loaded, then the sound is drawn again
-    const name = (REAL_INSTS[inst - REAL0] || REAL_INSTS[0])[0], set = REAL_READY.get(name);
+    const name = (REAL_LIST[inst - REAL0] || REAL_LIST[0])[0], set = REAL_READY.get(name);
     if (!set) { realRequest(name); return; }
     const r = Math.min(n >> 2, Math.round(0.01 * SR));
+    if (set.kit) { // a drum: one of its recorded hits (glide and vibrato tune it)
+      const hs = set.kit[kitKey(69 + 12 * Math.log2(f / 440))];
+      if (hs) realHit(hs[Math.floor(rnd() * hs.length)], n - r, r, off, dstL, dstR, gl, gr, amp * 1.6, pm);
+      return;
+    }
     realNote(set, f, n - r, r, off, dstL, dstR, gl, gr, amp * 1.4, pm);
     return;
   }
@@ -706,7 +728,7 @@ function renderNote(inst, f, len, off, dstL, dstR, gl, gr, amp, pm, rnd) {
     }
   }
 }
-const NOTE_TAIL = [2.5, 2.5, 2, 0, 0, 0, ...REAL_INSTS.map((r) => (r[2] ? 0 : 2.5))]; // natural ring time for arpeggio/random notes (0 = gated)
+const NOTE_TAIL = [2.5, 2.5, 2, 0, 0, 0, ...REAL_LIST.map((r) => (r[2] ? 0 : 2.5))]; // natural ring time for arpeggio/random notes (0 = gated)
 
 /* ---------- Recorded instruments (Notes source and Loop station) ---------- */
 // Samples from tonejs-instruments by Nicholaus P. Brosowsky (CC BY 3.0): every third semitone or so, shortened, mono MP3.
@@ -760,7 +782,7 @@ function realHold(x) {
   return out;
 }
 // Loads with a status message; null when it fails (offline and not cached yet).
-async function realGet(name, label = (REAL_INSTS.find((r) => r[0] === name) || [name, name])[1]) {
+async function realGet(name, label = (REAL_LIST.find((r) => r[0] === name) || [name, name])[1]) {
   try {
     const known = REAL_READY.has(name);
     if (!known) showStatus(`Loading ${label}…`, 0);
@@ -783,8 +805,20 @@ function realRequest(name) {
 }
 // Loads every recorded instrument a design uses (before an asynchronous render).
 async function realEnsure(layers) {
-  const names = [...new Set((layers || []).filter((L) => L.type === T_NOTES && L.inst >= REAL0).map((L) => (REAL_INSTS[L.inst - REAL0] || REAL_INSTS[0])[0]))];
+  const names = [...new Set((layers || []).filter((L) => L.type === T_NOTES && L.inst >= REAL0).map((L) => (REAL_LIST[L.inst - REAL0] || REAL_LIST[0])[0]))];
   await Promise.all(names.map(realGet));
+}
+// A recorded hit as it is (pm = pitch multiplier over absolute time); sounds for len samples, then fades over rel.
+function realHit(x, len, rel, off, dstL, dstR, gl, gr, amp, pm = () => 1) {
+  const t0 = off / SR, n = Math.min(len + rel, dstL.length - off);
+  let pos = 0, rate = 1;
+  for (let i = 0; i < n; i++) {
+    if ((i & 31) === 0) rate = pm(t0 + i / SR);
+    const j = pos | 0; if (j >= x.length - 1) break;
+    const y = (x[j] + (x[j + 1] - x[j]) * (pos - j)) * amp * (i > len ? 1 - (i - len) / rel : 1);
+    dstL[off + i] += y * gl; dstR[off + i] += y * gr;
+    pos += rate;
+  }
 }
 // One note from the nearest recorded note, played faster or slower (pm = pitch multiplier over absolute time).
 // It sounds for len samples, then fades over rel (or ends earlier with the recording).
@@ -920,6 +954,7 @@ function renderDesign(layers, seed, onlyIdx = -1) {
   return fadeEdges(normalizeBuf(trimTailSilence(b, 0.00002), 0.85), 0.0005, 0.005);
 }
 function layerSummary(L) {
+  if (L.type === T_NOTES && L.inst === DRUM_INST) return INSTRUMENTS[L.inst] + ' · ' + ['one hit', 'hits together', 'pattern', 'random hits'][L.mode] + (L.notes && L.notes.length ? ' · ' + L.notes.map(kitName).join(' ') : '');
   if (L.type === T_NOTES) return INSTRUMENTS[L.inst] + ' · ' + ['single note', 'chord', 'arpeggio', 'random notes'][L.mode] + (L.notes && L.notes.length ? ' · ' + L.notes.map(midiName).join(' ') : '');
   const cv = L.curves && (L.curves.pitch || L.curves.vol || L.curves.bright) ? ' · curves' : '';
   if (L.type === T_VOICE) return 'Voice · ' + CARRIERS[L.carrier || 0] + cv;
@@ -2711,6 +2746,27 @@ $('wsPin').addEventListener('click', () => { ws.pinned = !ws.pinned; $('wsMix').
   cv.addEventListener('pointerup', () => { down = false; });
 })();
 
+// Drum pads instead of keys for the acoustic drum kit.
+function drumPicker(L, li) {
+  const box = document.createElement('div'); box.className = 'notepick';
+  const sel = L.notes || [];
+  box.innerHTML = `<div class="label-main">Drums <span class="muted">— pick your own, or leave empty for automatic hits</span></div>
+    <div class="np-pads">${KIT_PADS.map(([n, m]) => {
+      const at = sel.map((x, i) => (x === m ? i + 1 : 0)).filter(Boolean); // places in the pattern
+      return `<button data-m="${m}" class="${at.length ? 'on' : ''}">${n}${at.length && L.mode === 2 ? ` <i>${at.join('·')}</i>` : ''}</button>`;
+    }).join('')}</div>
+    <div class="row"><button class="np-clear">Clear</button></div>
+    <p class="hint"><b>Single</b> plays one hit, <b>Chord</b> hits the picked drums together (kick + crash), <b>Arpeggio</b> plays them in the order you pick them as a pattern (numbers), <b>Random</b> scatters them. Notes per s sets the speed; Glide and Vibrato tune the drums.</p>`;
+  const setNotes = (arr) => { wsPush(); L.notes = arr; renderWorkshop(); autoPlay(li); };
+  box.querySelector('.np-clear').addEventListener('click', () => setNotes([]));
+  box.querySelectorAll('.np-pads button').forEach((b) => b.addEventListener('click', () => {
+    const m = +b.dataset.m, arr = sel.slice(), i = arr.indexOf(m);
+    if (i >= 0) arr.splice(i, 1); else { if (arr.length >= 16) return showStatus('Up to 16 drums'); arr.push(m); previewNote(L.inst, m); }
+    setNotes(arr);
+  }));
+  return box;
+}
+
 /* ---------- Drawing ---------- */
 function drawWsWave() {
   if (!ws.design) return;
@@ -2851,7 +2907,7 @@ function secSummary(id, L) {
   const f = (k, u) => fmtVal({ u }, L[k]);
   switch (id) {
     case 'source': return L.type === T_NOTES || L.type === T_NOISE ? layerSummary(L) : SRC_TYPES[L.type];
-    case 'pitch': return L.type === T_NOISE ? '—' : L.curves && L.curves.pitch && L.type !== T_NOTES ? 'curve' + (L.pshift ? ' · ' + f('pshift', 'st') + ' st' : '') : L.type === T_NOTES ? (L.notes && L.notes.length ? L.notes.map(midiName).join(' ') : f('note', 'note')) + (L.glide ? ' · glide ' + f('glide', 'st') : '') : f('f0', 'Hz') + ' → ' + f('f1', 'Hz') + ' Hz';
+    case 'pitch': return L.type === T_NOISE ? '—' : L.curves && L.curves.pitch && L.type !== T_NOTES ? 'curve' + (L.pshift ? ' · ' + f('pshift', 'st') + ' st' : '') : L.type === T_NOTES ? (L.notes && L.notes.length ? L.notes.map(L.inst === DRUM_INST ? kitName : midiName).join(' ') : L.inst === DRUM_INST ? kitName(L.note ?? 60) : f('note', 'note')) + (L.glide ? ' · glide ' + f('glide', 'st') : '') : f('f0', 'Hz') + ' → ' + f('f1', 'Hz') + ' Hz';
     case 'volume': return L.level + '% · ' + f('dur', 's') + (L.delay ? ' · at ' + f('delay', 's') : '') + (L.curves && L.curves.vol ? ' · curve' : L.decay ? ' · fade ' + L.decay + '%' : ' · no fade');
     case 'bright': return L.curves && L.curves.bright ? ['LP', 'HP', 'BP'][L.ftype] + ' curve' + (L.bshift ? ' · ' + f('bshift', 'st') + ' st' : '') : L.ftype === 0 && L.b0 >= 17000 && L.b1 >= 17000 ? 'open' : ['LP', 'HP', 'BP'][L.ftype] + ' ' + f('b0', 'Hz') + ' → ' + f('b1', 'Hz');
     case 'move': return [L.vib ? 'vibrato' : '', L.pulse ? 'pulse' : '', L.pan0 !== L.pan1 ? 'moves' : '', L.width ? 'wide' : ''].filter(Boolean).join(' · ') || 'still';
@@ -2868,6 +2924,7 @@ function previewNote(inst, m) {
   playBuf(fadeEdges(b, 0.001, 0.05));
 }
 function notePicker(L, li) {
+  if (L.inst === DRUM_INST) return drumPicker(L, li);
   const box = document.createElement('div'); box.className = 'notepick';
   const view = ws.npView[L.id] || ([2, REAL0 + 1, REAL0 + 2, REAL0 + 3, REAL0 + 4].includes(L.inst) ? 'strings' : 'keys');
   box.innerHTML = `<div class="label-main">Notes <span class="muted">— pick your own, or leave empty for automatic notes</span></div>

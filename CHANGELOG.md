@@ -1,5 +1,11 @@
 # Changelog
 
+### 0.14.0 — 2026-12-17 — Acoustic drums in the Sound Workshop
+- The recorded drum kit is now also an instrument of the Notes source: 🎙 Acoustic drums
+- Drum pads instead of keys: pick kick, snare, hi-hats, cymbals and toms; in Arpeggio they play as a pattern in the order you tap them
+- Chord hits drums together, Random scatters them; Glide and Vibrato tune the drums
+- Layer and pitch summaries name the drums
+
 ### 0.13.0 — 2026-12-16 — Acoustic drum kit in the Loop station
 - New Loop station sound "Acoustic drums": a recorded kit with crash, ride, open and closed hi-hat, rimshot, snare, side stick, high tom, tom, floor tom and kick
 - Three recorded hits per drum take turns, so repeated hits sound natural
