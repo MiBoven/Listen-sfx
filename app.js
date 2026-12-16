@@ -5,7 +5,7 @@
    export. Everything runs client-side; no network requests.
    ===================================================================== */
 
-const APP_VERSION = '0.6.0';
+const APP_VERSION = '0.7.0';
 const SR = 48000;
 const $ = (id) => document.getElementById(id);
 
@@ -1617,6 +1617,7 @@ function srcKey(clip) {
   const s = clip.src;
   if (s.kind === 'design') return 'd:' + s.design.seed + ':' + JSON.stringify(curLayers(s.design));
   if (s.kind === 'glide') return 'gl:' + JSON.stringify(s.glide);
+  if (s.kind === 'loop') return 'lp:' + s.reps + ':' + JSON.stringify(s.loop);
   return s.kind === 'gen' ? 'g:' + s.engine + ':' + s.seed + ':' + JSON.stringify(s.params) : 'a:' + s.assetId;
 }
 function fullKey(clip) { return srcKey(clip) + '|' + JSON.stringify(clip.chain.filter((s) => s.on).map((s) => [s.type, s.params])); }
@@ -1627,6 +1628,7 @@ async function getSource(clip) {
   let b;
   if (clip.src.kind === 'design') b = renderDesign(curLayers(clip.src.design), clip.src.design.seed);
   else if (clip.src.kind === 'glide') b = await renderGlide(clip.src.glide);
+  else if (clip.src.kind === 'loop') b = lpRender(clip.src.loop, clip.src.reps);
   else if (clip.src.kind === 'gen') b = generate(clip.src.engine, clip.src.params, clip.src.seed);
   else b = await loadAssetBuffer(clip.src.assetId);
   if (srcCache.size > 40) srcCache.delete(srcCache.keys().next().value);
@@ -1728,7 +1730,9 @@ async function openProject(p) {
   const used = new Set(p.clips.filter((c) => c.src.kind === 'asset').map((c) => c.src.assetId));
   const assets = await idb('assets', 'readonly', (s) => s.index('project').getAllKeys(p.id));
   for (const id of assets) if (!used.has(id)) await idb('assets', 'readwrite', (s) => s.delete(id));
+  if (typeof lp !== 'undefined') Object.assign(lp, { vx: 0, vy: null, pos: 0, clipId: null, key: '', buf: null });
   refreshAll();
+  if (!$('projectView').hidden) setProjectMode(project.mode || 'track');
   renderAll();
 }
 async function deleteProject(id) {
@@ -1746,7 +1750,7 @@ async function duplicateProject(id) {
 }
 
 /* ---------- Undo / redo ---------- */
-function snapshot() { return JSON.stringify({ name: project.name, clips: project.clips, tracks: project.tracks, activeTrack: project.activeTrack }); }
+function snapshot() { return JSON.stringify({ name: project.name, clips: project.clips, tracks: project.tracks, activeTrack: project.activeTrack, loop: project.loop }); }
 function pushHistory() {
   undoStack.push(snapshot());
   while (undoStack.length > settings.undo) undoStack.shift();
@@ -1756,6 +1760,7 @@ function pushHistory() {
 function restore(snap) {
   const s = JSON.parse(snap); project.name = s.name; project.clips = s.clips;
   if (s.tracks) { project.tracks = s.tracks; project.activeTrack = s.activeTrack; }
+  if (s.loop) project.loop = s.loop;
   if (selectedId && !getClip(selectedId)) selectedId = null;
   refreshAll(); renderAll(); scheduleSave();
 }
@@ -2061,8 +2066,8 @@ function updateClipBar() {
   if (!c) return;
   const t = getTrack(c.trackId);
   $('clipTitle').textContent = c.name + ' · ' + clipDur(c).toFixed(2) + ' s · ' + t.name + (c.chain.filter((s) => s.on).length ? ' · ' + c.chain.filter((s) => s.on).length + ' effects' : '');
-  $('clipEdit').hidden = c.src.kind !== 'design' && c.src.kind !== 'glide';
-  $('clipEdit').textContent = c.src.kind === 'glide' ? 'Edit chords' : 'Edit in Workshop';
+  $('clipEdit').hidden = !['design', 'glide', 'loop'].includes(c.src.kind);
+  $('clipEdit').textContent = c.src.kind === 'glide' ? 'Edit chords' : c.src.kind === 'loop' ? 'Edit loop' : 'Edit in Workshop';
   const ph = project.playhead;
   $('clipSplit').disabled = !(ph > c.start + 0.01 && ph < c.start + clipDur(c) - 0.01);
   $('clipTrim').disabled = !(selection && selection.b > c.start && selection.a < c.start + clipDur(c));
@@ -2153,6 +2158,7 @@ $('clipEdit').addEventListener('click', () => {
   const c = selClip(); if (!c) return;
   if (c.src.kind === 'design') openWorkshop(deepCopy(c.src.design), c.id);
   else if (c.src.kind === 'glide') openGlide(deepCopy(c.src.glide), c.id);
+  else if (c.src.kind === 'loop') editLoopClip(c);
 });
 $('clipDel').addEventListener('click', () => {
   const c = selClip(); if (!c) return;
@@ -2419,6 +2425,9 @@ async function recordAudio(maxSec) {
 }
 async function startRecording() {
   const buf = await recordAudio(0); if (!buf) return;
+  await addRecording(buf);
+}
+async function addRecording(buf) {
   const name = 'Recording ' + (project.clips.filter((c) => /^Recording \d+$/.test(c.name)).length + 1);
   const assetId = await storeAsset(encodeWav(buf, 16), name + '.wav', buf);
   await addClipAndAdvance({ name, src: { kind: 'asset', assetId } });
@@ -2500,11 +2509,15 @@ function openWorkshop(design, clipId) {
   $('workshop').hidden = false; document.body.classList.add('ws-open');
   $('workshop').scrollTop = 0;
   setAutoButtons();
+  navOpenTool('workshop');
   renderWorkshop();
 }
+// Returns false when the user keeps the Workshop open.
 function closeWorkshop(force) {
-  if (!force && ws.dirty && !confirm('Close the Sound Workshop and discard your changes?')) return;
+  if ($('workshop').hidden) return true;
+  if (!force && ws.dirty && !confirm('Close the Sound Workshop and discard your changes?')) return false;
   stopPlayback(); $('workshop').hidden = true; document.body.classList.remove('ws-open'); ws.dials = [];
+  return true;
 }
 function wsSnap() { return JSON.stringify(ws.design); }
 function wsPush(snap) {
@@ -2515,7 +2528,7 @@ function wsUndoButtons() { $('wsUndo').disabled = !ws.undo.length; $('wsRedo').d
 function wsRestore(s) { ws.design = JSON.parse(s); ws.dirty = true; renderWorkshop(); autoPlay(); }
 $('wsUndo').addEventListener('click', () => { if (!ws.undo.length) return; ws.redo.push(wsSnap()); wsRestore(ws.undo.pop()); });
 $('wsRedo').addEventListener('click', () => { if (!ws.redo.length) return; ws.undo.push(wsSnap()); wsRestore(ws.redo.pop()); });
-$('wsClose').addEventListener('click', () => closeWorkshop());
+$('wsClose').addEventListener('click', () => navCloseTool('workshop'));
 
 /* ---------- Rendering helpers ---------- */
 function mixBuf() { return renderDesignCached(wsLayers(), ws.design.seed); }
@@ -2939,9 +2952,9 @@ $('wsUse').addEventListener('click', async () => {
   if (ws.clipId && getClip(ws.clipId)) {
     const c = getClip(ws.clipId); pushHistory();
     c.src = { kind: 'design', design }; c.name = design.name; c.trim = { a: 0, b: null };
-    closeWorkshop(true); commit(); showStatus('Clip updated');
+    navCloseTool('workshop', true); commit(); showStatus('Clip updated');
   } else {
-    closeWorkshop(true); await addClipAndAdvance({ name: design.name, src: { kind: 'design', design } }); showStatus('Added to the track');
+    navCloseTool('workshop', true); await addClipAndAdvance({ name: design.name, src: { kind: 'design', design } }); showStatus('Added to the track');
   }
 });
 $('wsSave').addEventListener('click', async () => {
@@ -2961,6 +2974,7 @@ async function renderLibItem(item) {
   if (item.blob) { src = libBuffers.get(item.id) || await decodeBlob(item.blob); libBuffers.set(item.id, src); }
   else if (item.src.kind === 'design') src = renderDesign(curLayers(item.src.design), item.src.design.seed);
   else if (item.src.kind === 'glide') src = await renderGlide(item.src.glide);
+  else if (item.src.kind === 'loop') src = lpRender(item.src.loop, item.src.reps);
   else src = generate(item.src.engine, item.src.params, item.src.seed);
   let b = item.chain && item.chain.some((s) => s.on) ? await applyChain(src, item.chain) : src;
   if (item.trim && (item.trim.a || item.trim.b != null)) b = sliceBuf(b, item.trim.a || 0, item.trim.b ?? bufLen(b) / SR);
@@ -2975,7 +2989,8 @@ async function renderLibrary() {
     row.innerHTML = '<button data-a="play" title="Play">▶</button><div class="info"><b></b><small></small></div><button data-a="add">＋ Track</button><button data-a="ren">Rename</button><button data-a="del">✕</button>';
     row.querySelector('b').textContent = it.name;
     const kind = it.blob ? 'Audio' : it.src.kind === 'design' ? 'Workshop sound · ' + curLayers(it.src.design).length + ' layers'
-      : it.src.kind === 'glide' ? 'Chord glide · ' + it.src.glide.chords : 'Generated (v0.1)';
+      : it.src.kind === 'glide' ? 'Chord glide · ' + it.src.glide.chords
+      : it.src.kind === 'loop' ? 'Loop · ' + it.src.loop.bpm + ' BPM · ' + it.src.loop.bars + ' bars × ' + it.src.reps : 'Generated (v0.1)';
     row.querySelector('small').textContent = kind + (it.chain && it.chain.length ? ' · ' + it.chain.length + ' effects' : '') + ' · ' + new Date(it.created).toLocaleDateString();
     row.querySelectorAll('button').forEach((b) => b.addEventListener('click', async () => {
       const a = b.dataset.a;
@@ -3131,7 +3146,8 @@ $('fullscreenBtn').addEventListener('click', () => {
   if (document.fullscreenElement) document.exitFullscreen();
   else (document.documentElement.requestFullscreen || document.documentElement.webkitRequestFullscreen)?.call(document.documentElement);
 });
-const goHome = () => (location.href = '/');
+const goHome = () => { if (history.state && history.state.v === 'project') history.back(); else showHome(); };
+$('homeBtn').addEventListener('click', goHome);
 $('brand').addEventListener('click', goHome);
 $('brand').addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); goHome(); } });
 
@@ -3152,40 +3168,125 @@ $('projectName').addEventListener('click', async () => {
   const n = await askText('Project name', project.name); if (!n) return;
   pushHistory(); project.name = n; refreshAll(); scheduleSave();
 });
-async function openProjects() {
-  await saveNow();
+// Fills a project list (Projects dialog and home page). onOpen(p) is called when a project is tapped.
+async function fillProjectList(el, infoEl, onOpen) {
   const list = (await idb('projects', 'readonly', (s) => s.getAll())).sort((a, b) => b.updated - a.updated);
-  const el = $('projectList'); el.innerHTML = '';
+  el.innerHTML = '';
+  if (!list.length) el.innerHTML = '<p class="hint">No projects yet.</p>';
   list.forEach((p) => {
-    const row = document.createElement('div'); row.className = 'proj' + (p.id === project.id ? ' current' : '');
+    const cur = project && p.id === project.id;
+    const row = document.createElement('div'); row.className = 'proj' + (cur ? ' current' : '');
     row.innerHTML = '<div class="info"><b></b><small></small></div><button data-a="ren">Rename</button><button data-a="dup">Duplicate</button><button data-a="del">Delete</button>';
     row.querySelector('b').textContent = p.name;
-    row.querySelector('small').textContent = new Date(p.updated).toLocaleString() + ' · ' + p.clips.length + ' clip' + (p.clips.length === 1 ? '' : 's') + (p.id === project.id ? ' · open' : '');
-    row.querySelector('.info').addEventListener('click', async () => { if (p.id !== project.id) { await openProject(p); } closeModal('projectsModal'); });
+    row.querySelector('small').textContent = new Date(p.updated).toLocaleString() + ' · ' + p.clips.length + ' clip' + (p.clips.length === 1 ? '' : 's') + (cur ? ' · last opened' : '');
+    row.querySelector('.info').addEventListener('click', () => onOpen(p));
     row.querySelectorAll('button').forEach((b) => b.addEventListener('click', async () => {
       const a = b.dataset.a;
-      if (a === 'ren') { const n = await askText('Project name', p.name); if (!n) return; if (p.id === project.id) { project.name = n; refreshAll(); await saveNow(); } else { p.name = n; await idb('projects', 'readwrite', (s) => s.put(p)); } }
+      if (a === 'ren') { const n = await askText('Project name', p.name); if (!n) return; if (cur) { project.name = n; refreshAll(); await saveNow(); } else { p.name = n; await idb('projects', 'readwrite', (s) => s.put(p)); } }
       if (a === 'dup') { await duplicateProject(p.id); showStatus('Project duplicated'); }
       if (a === 'del') {
         if (!confirm(`Delete "${p.name}" and all its audio? This can't be undone.`)) return;
         await deleteProject(p.id);
-        if (p.id === project.id) { const rest = list.filter((x) => x.id !== p.id); await openProject(rest[0] || newProjectObj()); await saveNow(); }
+        if (cur) { const rest = list.filter((x) => x.id !== p.id); await openProject(rest[0] || newProjectObj()); await saveNow(); }
       }
-      openProjects();
+      fillProjectList(el, infoEl, onOpen);
     }));
     el.appendChild(row);
   });
   if (navigator.storage && navigator.storage.estimate) {
-    navigator.storage.estimate().then((e) => { $('storageInfo').textContent = `${list.length} project${list.length === 1 ? '' : 's'} · storage used by this app: ${(e.usage / 1048576).toFixed(1)} MB. Projects live only in this browser.`; });
+    navigator.storage.estimate().then((e) => { infoEl.textContent = `${list.length} project${list.length === 1 ? '' : 's'} · storage used by this app: ${(e.usage / 1048576).toFixed(1)} MB. Projects live only in this browser.`; });
   }
+}
+async function openProjects() {
+  await saveNow();
+  await fillProjectList($('projectList'), $('storageInfo'), async (p) => {
+    if (p.id !== project.id) await openProject(p);
+    closeModal('projectsModal');
+    if ($('projectView').hidden) showProject(true);
+  });
   openModal('projectsModal');
 }
-$('projNew').addEventListener('click', async () => { await saveNow(); await openProject(newProjectObj()); await saveNow(); closeModal('projectsModal'); showStatus('New project'); });
+$('projNew').addEventListener('click', async () => {
+  await saveNow(); await openProject(newProjectObj()); await saveNow(); closeModal('projectsModal');
+  if ($('projectView').hidden) showProject(true);
+  showStatus('New project');
+});
+
+/* =====================================================================
+   Navigation: home page ↔ project ↔ full-screen tools. Every step is a
+   browser history entry, so the back button (or gesture) closes a tool
+   or returns to the home page instead of leaving the app.
+   ===================================================================== */
+const tools = {}; // name -> { isOpen(), close(force) → false if the user keeps it open }
+let navForce = false;
+function navTool(name, isOpen, close) { tools[name] = { isOpen, close }; }
+function navOpenTool(name) { if (!history.state || history.state.v !== name) history.pushState({ v: name }, ''); }
+function navCloseTool(name, force) {
+  if (history.state && history.state.v === name) { navForce = !!force; history.back(); }
+  else tools[name].close(force);
+}
+window.addEventListener('popstate', (e) => {
+  const v = (e.state && e.state.v) || 'home', force = navForce; navForce = false;
+  for (const [name, t] of Object.entries(tools)) {
+    if (name !== v && t.isOpen() && !t.close(force)) { history.pushState({ v: name }, ''); return; } // kept open
+  }
+  document.querySelectorAll('.modal-bg').forEach((m) => { if (!m.hidden && m.id !== 'textModal') m.hidden = true; });
+  if (v === 'home') showHome(); else if (v === 'project' && $('projectView').hidden) showProject(false);
+});
+navTool('workshop', () => !$('workshop').hidden, closeWorkshop);
+navTool('glide', () => !$('glide').hidden, (f) => closeGlide(f));
+
+function showHome() {
+  stopPlayback(); if (saveTimer || project) saveNow();
+  $('homeView').hidden = false; $('projectView').hidden = true;
+  window.scrollTo(0, 0);
+  renderHome();
+}
+function showProject(push) {
+  if (push) history.pushState({ v: 'project' }, '');
+  $('homeView').hidden = true; $('projectView').hidden = false;
+  window.scrollTo(0, 0);
+  setProjectMode(project.mode || 'track');
+}
+async function renderHome() {
+  await fillProjectList($('homeList'), $('homeStorage'), async (p) => { if (p.id !== project.id) await openProject(p); showProject(true); });
+}
+// Start a new project from the home page; it's removed again if nothing ends up in it (e.g. cancelled).
+async function homeStart(name, fill) {
+  await saveNow();
+  const prev = project, p = newProjectObj(); if (name) p.name = name;
+  await openProject(p); await saveNow(); showProject(true);
+  await fill();
+  if (!project.clips.length && project.id === p.id) { await deleteProject(p.id); await openProject(prev); history.back(); }
+}
+$('homeNew').addEventListener('click', async () => { await saveNow(); await openProject(newProjectObj()); await saveNow(); showProject(true); });
+const homeDrop = $('homeDrop'), homeFile = $('homeFile');
+const homeFiles = (files) => files.length && homeStart(files[0].name.replace(/\.[^.]+$/, ''), () => importFiles(files));
+homeDrop.addEventListener('click', () => homeFile.click());
+['dragenter', 'dragover'].forEach((ev) => homeDrop.addEventListener(ev, (e) => { e.preventDefault(); homeDrop.classList.add('drag'); }));
+['dragleave', 'drop'].forEach((ev) => homeDrop.addEventListener(ev, (e) => { e.preventDefault(); homeDrop.classList.remove('drag'); }));
+homeDrop.addEventListener('drop', (e) => homeFiles([...e.dataTransfer.files]));
+homeFile.addEventListener('change', () => { homeFiles([...homeFile.files]); homeFile.value = ''; });
+$('homeRec').addEventListener('click', async () => {
+  const buf = await recordAudio(0); if (!buf) return;
+  await homeStart('', () => addRecording(buf));
+});
+
+/* ---------- Track view or Loop Station ---------- */
+function setProjectMode(m) {
+  if (project.mode !== m) { project.mode = m; scheduleSave(); }
+  if (m !== 'loop' && lp.play) stopPlayback();
+  document.querySelectorAll('#modeTabs .seg-btn').forEach((b) => b.classList.toggle('active', b.dataset.mode === m));
+  $('trackCard').hidden = m === 'loop'; $('loopCard').hidden = m !== 'loop';
+  if (m === 'loop') lpRefresh(); else drawTimeline();
+}
+$('modeTabs').addEventListener('click', (e) => { const b = e.target.closest('.seg-btn'); if (b) setProjectMode(b.dataset.mode); });
 
 /* ---------- Refresh ---------- */
 function refreshAll() {
   $('projectName').textContent = project.name;
   updateUndoButtons(); drawTimeline(); renderTransform();
+  if (typeof lpRefresh === 'function') lpRefresh();
 }
 
 // Save right away when the app is closed or put into the background
@@ -3196,8 +3297,11 @@ document.addEventListener('visibilitychange', () => { if (document.visibilitySta
 document.addEventListener('keydown', (e) => {
   if (!$('glide').hidden) { // Chord Glide editor
     if (e.target.matches('input, select, textarea') || [...document.querySelectorAll('.modal-bg')].some((m) => !m.hidden)) return;
+    const m = e.ctrlKey || e.metaKey, k = e.key.toLowerCase();
     if (e.code === 'Space') { e.preventDefault(); $('glPlay').click(); }
-    else if (e.key === 'Escape') closeGlide();
+    else if (m && k === 'z' && !e.shiftKey) { e.preventDefault(); glUndo(false); }
+    else if (m && (k === 'y' || (k === 'z' && e.shiftKey))) { e.preventDefault(); glUndo(true); }
+    else if (e.key === 'Escape') navCloseTool('glide');
     return;
   }
   if (!$('workshop').hidden) { // Sound Workshop has its own shortcuts
@@ -3206,12 +3310,13 @@ document.addEventListener('keydown', (e) => {
     if (e.code === 'Space') { e.preventDefault(); $('wsPlay').click(); }
     else if (m && k === 'z' && !e.shiftKey) { e.preventDefault(); $('wsUndo').click(); }
     else if (m && (k === 'y' || (k === 'z' && e.shiftKey))) { e.preventDefault(); $('wsRedo').click(); }
-    else if (e.key === 'Escape') closeWorkshop();
+    else if (e.key === 'Escape') navCloseTool('workshop');
     return;
   }
   if (e.target.matches('input, select, textarea') || [...document.querySelectorAll('.modal-bg')].some((m) => !m.hidden)) return;
   const mod = e.ctrlKey || e.metaKey;
-  if (e.code === 'Space') { e.preventDefault(); playTimeline(); }
+  if ($('projectView').hidden) return; // home page
+  if (e.code === 'Space') { e.preventDefault(); if (project.mode === 'loop') $('lpPlay').click(); else playTimeline(); }
   else if (mod && e.key.toLowerCase() === 'z' && !e.shiftKey) { e.preventDefault(); undo(); }
   else if (mod && (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey))) { e.preventDefault(); redo(); }
   else if ((e.key === 'Delete' || e.key === 'Backspace') && selClip()) { e.preventDefault(); $('clipDel').click(); }
@@ -3220,7 +3325,7 @@ document.addEventListener('keydown', (e) => {
 /* ---------- Files shared to the installed app (Web Share Target) ---------- */
 async function receiveShared() {
   if (!new URLSearchParams(location.search).has('share')) return;
-  history.replaceState(null, '', '/');
+  history.replaceState({ v: 'home' }, '', '/');
   try {
     const cache = await caches.open('listen-share'), reqs = await cache.keys(), files = [];
     for (const r of reqs) {
@@ -3228,7 +3333,7 @@ async function receiveShared() {
       files.push(new File([blob], decodeURIComponent(res.headers.get('X-Name') || 'shared'), { type: blob.type }));
       await cache.delete(r);
     }
-    if (files.length) { showPanel('add'); await importFiles(files); }
+    if (files.length) { showProject(true); setProjectMode('track'); showPanel('add'); await importFiles(files); }
   } catch (e) { console.warn('Share target', e); }
 }
 
@@ -3247,6 +3352,8 @@ async function receiveShared() {
   if (!p) { const all = await idb('projects', 'readonly', (s) => s.getAll()); p = all.sort((a, b) => b.updated - a.updated)[0]; }
   await openProject(p || newProjectObj());
   if (!p) await saveNow();
+  history.replaceState({ v: 'home' }, '');
+  showHome();
   receiveShared();
   if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 })();

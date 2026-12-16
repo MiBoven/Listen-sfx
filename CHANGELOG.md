@@ -1,5 +1,12 @@
 # Changelog
 
+### 0.7.0 — 2026-12-16 — Loop station and home page
+- New home page: new project, start from an audio/video file (drag and drop) or a recording, and the project list
+- Back button/gesture closes the Sound Workshop or Chord Glide, then goes from a project to the home page instead of leaving the app
+- New Loop station: switch a project between Track and Loop; piano roll with bars, BPM, grid, up to four parts (instruments, bass, slide lead, drums), endless playback, add to track 1–8×, "Edit loop" on loop clips
+- Chord Glide: start from a chosen note or chord, end Long / Short / Cut, seamless Loop mode, undo/redo
+- Chord Glide "Epic" idea uses a new progression
+
 ### 0.6.0 — 2026-12-16 — Chord Glide
 - New "Chord glide" in the Create tab: type chord names or tap an idea, and five voices slide smoothly from chord to chord
 - Automatic voice leading: every voice moves to the nearest note of the next chord; bass with sub octave

@@ -8,6 +8,11 @@ Listen is a browser app for making cinematic sound effects fast, without digging
 
 ## Features
 
+### Home page
+- The app opens on a home page: **New project**, **start from an audio or video file** (tap or drag and drop) or **start with a recording**. Each of these opens a new project.
+- Below that is the list of your projects (open, rename, duplicate, delete) and the storage used.
+- The back button (or back gesture) never leaves the app by accident: it closes the Sound Workshop or Chord Glide, then returns from a project to the home page. ‹ next to the project name goes home as well.
+
 ### Create — presets
 - **Themes**: Standard, Sci-Fi, Fantasy, RPG, Horror and Retro (8-Bit), each with 8 fitting sounds, e.g. Sci-Fi → *Laser shot, Shield up, Generator shutdown, Teleport, Spaceship fly-by*.
 - Preview a sound, make a quick **🎲 Vary** version, or add it to the track.
@@ -47,10 +52,18 @@ Listen is a browser app for making cinematic sound effects fast, without digging
 - **Sample rate** (Character section) is new for every layer: lower values give the grainy sound of old consoles.
 
 ### Chord Glide
-- **🎹 Chord glide** in the Create tab: type a few chord names (`Am F C G`, `Bm F#7 A E`, `Cmaj7`, `Dsus2`, `C/E` …) or tap an idea (*Epic, Hopeful, Dreamy, Sad, Mystery, Space*, 🎲 *Random*).
+- **🎹 Chord glide** in the Create tab: type a few chord names (`Am F C G`, `Dm Bb F C`, `Cmaj7`, `Dsus2`, `C/E` …) or tap an idea (*Epic, Hopeful, Dreamy, Sad, Mystery, Space*, 🎲 *Random*).
 - Five voices (a bass with a sub octave plus four upper voices) slide smoothly from chord to chord. Each voice moves to the nearest note of the next chord, so the chords melt into each other.
 - Shown as a **piano roll**: keyboard on the left, chord names on top, one glowing line per voice, a yellow playhead and lit keys for the notes that sound. **Drag a dot** up or down to move that note; tap elsewhere to move the playhead.
-- Five choices, all buttons: **Sound** (Pad, Strings, Glass, Choir, Chip), **Length per chord** (1.5–5 s), **Glide** (Short, Medium, Long, Always), **Start** (*Fan out*: all voices start on one high note and spread into the first chord, or *Straight*) and **Space** (Dry, Room, Hall).
+- The choices are all buttons:
+  - **Sound**: Pad, Strings, Glass, Choir, Chip
+  - **Length per chord**: 1.5–5 s
+  - **Glide**: Short, Medium, Long, Always
+  - **Loop**: the last chord glides back into the first, so the sound repeats without a gap. The preview plays it endlessly; on the track, duplicate the clip to repeat it.
+  - **Start**: all voices start together and spread into the first chord, *from a note* (with octave, e.g. `C6`; empty = one octave above the top voice) or *from a chord* (e.g. `Am`), or *Straight* on the first chord
+  - **End**: *Long* (slow fade and the full hall), *Short*, or *Cut* (stops exactly at the end of the last chord)
+  - **Space**: Dry, Room, Hall
+- **Undo / redo** (↶ ↷, Ctrl+Z / Ctrl+Y) for every change in Chord Glide.
 - **Add to track** makes a clip that can be reopened with **Edit chords**; it can also be saved to My Sounds and used with Magic Transform like any other clip.
 
 ### My Sounds
@@ -82,6 +95,15 @@ Listen is a browser app for making cinematic sound effects fast, without digging
 - **Export** everything, the current selection, the selected clip or the **active track** as **MP3** (320/192/128 kbps) or **WAV** (16/24-bit), in stereo or mono, with optional normalization (peak −1 dB). Muted and not-soloed tracks are left out of "Everything" and "Selection". Exports can be downloaded or shared via the share sheet.
 - **Undo/redo** (default 20 steps, adjustable 5–100 in Settings) also covers track changes. Desktop shortcuts: Space = play/pause, Ctrl/Cmd+Z / Ctrl+Y = undo/redo, Delete = delete clip.
 
+### Loop station
+- Switch a project between **〰 Track** (the waveform timeline) and **▦ Loop station**: a piano roll with bars and beats, like the pattern editor of a DAW.
+- **Tap** the grid to place a note, **tap a note** to remove it, **drag** a note to move it and drag its right edge to make it longer. New notes get the last length you used. Drag empty space (or use the mouse wheel) to scroll.
+- Settings: **BPM**, **1–8 bars**, **grid** (¼, ⅛, 1/16).
+- Up to **four parts** play together, each with its own sound (E-piano, Bell, Pluck, Organ, Pad, Chip, Bass, Slide lead, Drums), volume and mute. Notes of the other parts show as grey ghost notes. **Drums** show named rows (kick, snare, clap, hats, tom, rim, crash). With **Slide lead**, notes that touch slide into each other.
+- ▶ plays the loop endlessly; changes are heard right away.
+- **Add to track** turns the loop into a clip that repeats it 1×, 2×, 4× or 8×. **Edit loop** on such a clip brings it back into the Loop station (**Update clip**).
+- Loop edits are part of the project's undo/redo.
+
 ### Projects
 - Projects save automatically while you work (and right away when the app is closed or sent to the background) and reopen on the next visit.
 - **Projects…** in the menu: open, rename, duplicate or delete projects, create new ones, and see the storage used.
@@ -102,7 +124,7 @@ The layers are then mixed and normalized. The instruments are synthesized: E-pia
 
 Effect chains are re-rendered from the original source whenever a step changes, and rendered results are cached. Pitch and Stretch use a WSOLA time-stretcher. Reverb runs through a generated impulse response in an `OfflineAudioContext`. Imported and recorded audio is decoded with `decodeAudioData` and stored as a blob in IndexedDB (recordings and trimmed or video sources as WAV). Projects and *My Sounds* are stored there as well. WAV encoding is built in, and MP3 encoding uses the vendored [lamejs](https://github.com/zhuker/lamejs).
 
-Chord Glide picks the four upper notes of every chord by trying all close voicings that contain the chord tones and taking the one with the least total movement from the previous chord; the bass takes the root (or the note after a slash) nearest to the previous bass note. Glides use a smoothstep curve in semitones and end exactly when the next chord starts. Its hall is a fast Freeverb-style reverb (damped comb and allpass filters), so a whole progression renders in about a second.
+Chord Glide picks the four upper notes of every chord by trying all close voicings that contain the chord tones and taking the one with the least total movement from the previous chord; the bass takes the root (or the note after a slash) nearest to the previous bass note. Glides use a smoothstep curve in semitones and end exactly when the next chord starts. Its hall is a fast Freeverb-style reverb (damped comb and allpass filters), so a whole progression renders in about a second. Seamless loops (Chord Glide and the Loop station) are rendered twice in a row and the second pass is kept, so the tails of the end already sound at the start; Chord Glide also crossfades the first 50 ms.
 
 Clips made with the generator of v0.1.0 keep playing. They are still rendered by the old engines but can no longer be opened for editing.
 
@@ -112,6 +134,7 @@ Clips made with the generator of v0.1.0 keep playing. They are still rendered by
 - `style.css`: styling
 - `app.js`: synth engines, effects, timeline, projects, import/recording, export
 - `glide.js`: Chord Glide (voice leading, glide synth, piano roll editor)
+- `loop.js`: Loop station (pattern piano roll, drum and bass synths, loop rendering)
 - `sw.js`: service worker (offline cache, share target)
 - `site.webmanifest`: PWA manifest including `share_target`
 - `favicon.ico`, `android-chrome-192x192.png`, `android-chrome-512x512.png`: repo root
