@@ -115,7 +115,7 @@ function lpSampleNote(sb, m, len, off, L, R, amp) {
 }
 // The Chord Glide of a part, fitted to the loop: chords change on the beat, the last glides back into the first.
 function lpGlideData(D, p) {
-  const beats = D.bars * 4, n = Math.max(1, glPlan({ ...p.glide, loop: true }).chords.length);
+  const beats = D.bars * 4, n = Math.max(0.25, glPlan({ ...p.glide, loop: true }).units); // Am*2 counts twice
   const bpc = (p.fit || 0) === 0 ? beats / n : p.fit;
   return { ...p.glide, sec: bpc * 60 / D.bpm, loop: true, fan: false };
 }
@@ -249,12 +249,12 @@ function lpDraw() {
   }
   c.fillStyle = '#7fd18b'; c.fillRect(G.KB, LP_RULER - 3, Math.min(G.W, G.x(G.beats)) - G.KB, 3); // loop range
   if (lpKind(G.part) === 'glide' && G.part.glide) { // chord names where they start
-    const P = glPlan(lpGlideData(D, G.part)), bpc = P.sec * D.bpm / 60;
+    const P = glPlan(lpGlideData(D, G.part)), bps = D.bpm / 60, cyc = P.cycle * bps;
     c.font = '700 10px -apple-system, Segoe UI, Roboto, sans-serif';
-    for (let b = 0, k = 0; b < G.beats - 1e-6 && P.chords.length; b += bpc, k++) {
-      const x = G.x(b); if (x < G.KB - 20 || x > G.W) continue;
-      c.fillStyle = '#ffd43b'; c.fillText(P.chords[k % P.chords.length].label, x + (b % 4 ? 4 : 16), LP_RULER / 2 + 1);
-    }
+    for (let r = 0; cyc > 0 && r * cyc < G.beats - 1e-6; r++) P.starts.forEach((st, k) => {
+      const b = r * cyc + st * bps, x = G.x(b); if (b >= G.beats - 1e-6 || x < G.KB - 20 || x > G.W) return;
+      c.fillStyle = '#ffd43b'; c.fillText(P.chords[k].label, x + (b % 4 ? 4 : 16), LP_RULER / 2 + 1);
+    });
   }
   // keyboard / drum names
   c.save(); c.beginPath(); c.rect(0, LP_RULER, G.KB, G.H - LP_RULER); c.clip();

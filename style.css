@@ -389,6 +389,9 @@ code { font-size: 12px; }
 .gl-sounds { flex-wrap: wrap; }
 .gl-sounds button { flex: 1 0 calc(25% - 3px); }
 .gl-rnd { display: inline-flex; gap: 4px; align-items: center; }
+.gl-mode { margin-bottom: 10px; }
+.gl-calls-lbl { margin: -6px 0 2px; }
+.gl-calls { margin-top: 4px; }
 .gl-rnd select { width: auto; padding: 4px 6px; font-size: 12.5px; }
 .gl-mix .hint .link { padding: 0 2px; font-size: 12.5px; }
 #glInfo.warn { color: var(--danger); }

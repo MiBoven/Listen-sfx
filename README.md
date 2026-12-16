@@ -54,11 +54,16 @@ Listen is a browser app for making cinematic sound effects fast, without digging
 ### Chord Glide
 - **🎹 Chord glide** in the Create tab: type a few chord names (`Am F C G`, `Dm Bb F C`, `Cmaj7`, `Dsus2`, `C/E` …) or tap an idea (*Epic, Hopeful, Dreamy, Sad, Mystery, Space*, 🎲 *Random* with a chosen number of chords, 2–16, or any number).
 - Five voices by default (a bass with a sub octave plus four upper voices; *Keys at once* sets 2–8) slide smoothly from chord to chord. Each voice moves to the nearest note of the next chord, so the chords melt into each other.
+- **Melody** mode: type single notes with their octave (`A3 E4 C#5`) for one gliding voice instead of chords.
+- `*2` after a chord or note makes it twice as long (`Am*2`, `E4*1.5`, `C5*0.5`). In the Loop station it counts as two chords' worth of time.
+- **Voices and animals**: one-tap starting points that set everything at once — Wolf, Cat, Cow, Whale, Owl, Monkey, Bird, Sigh, Hum, Ghost choir.
 - Shown as a **piano roll**: keyboard on the left, chord names on top, one glowing line per voice, a yellow playhead and lit keys for the notes that sound. **Drag a dot** up or down to move that note; tap elsewhere to move the playhead.
 - The choices are all buttons:
-  - **Sound**: Pad, Strings, Glass, Choir, Chip, Organ, Brass, Supersaw, Flute, Soft, Dark, Ooh
+  - **Sound**: Pad, Strings, Glass, Choir, Chip, Organ, Brass, Supersaw, Flute, Soft, Dark, Ooh, **Voice**
+  - **Voice** sings vowels: type one per chord or note (`i a u`, `mi-a-u`; a e i o u ä ö ü, m/n to hum) and it morphs from vowel to vowel while the pitch glides. **Voice size** (Small, Medium, Big, Giant) moves the vowel resonances, from a cat to a whale.
   - **Keys at once**: 2–8 notes held together (the bass plus 1–7 voices above it)
-  - **Length per chord**: 1.5–5 s
+  - **Each note**: *Connected*, *Syllables* (the volume dips between notes, like "hu-hu") or *Separate* (short gaps)
+  - **Length per chord** (or note): 0.1–5 s
   - **Glide**: Short, Medium, Long, Always
   - **Loop**: the last chord glides back into the first, so the sound repeats without a gap. The preview plays it endlessly; on the track, duplicate the clip to repeat it.
   - **Start**: all voices start together and spread into the first chord, *from a note* (with octave, e.g. `C6`; empty = one octave above the top voice) or *from a chord* (e.g. `Am`), or *Straight* on the first chord

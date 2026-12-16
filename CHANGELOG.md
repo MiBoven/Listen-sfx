@@ -1,5 +1,13 @@
 # Changelog
 
+### 0.10.0 — 2026-12-16 — Voices and animal sounds in Chord Glide
+- New sound "Voice": sung vowels that morph from note to note (a e i o u ä ö ü, m/n to hum), with breath, vibrato and a voice size from Small to Giant
+- New Melody mode: single notes with their octave (A3 E4 C#5) for one gliding voice
+- `*2` after a chord or note changes its length (Am*2, E4*1.5); the Loop station fits such parts too
+- "Each note": Connected, Syllables or Separate
+- One-tap voices and animals: Wolf, Cat, Cow, Whale, Owl, Monkey, Bird, Sigh, Hum, Ghost choir
+- Shorter lengths per chord or note (0.1–0.8 s)
+
 ### 0.9.0 — 2026-12-16 — More Chord Glide sounds, free tempo
 - Chord Glide: *Keys at once* sets how many notes are held together (2–8, default 5)
 - Chord Glide: seven new sounds — Organ, Brass, Supersaw, Flute, Soft, Dark, Ooh

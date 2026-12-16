@@ -8,12 +8,26 @@
    newBuf, trimTailSilence, normalizeBuf, playBuf …).
    ===================================================================== */
 
-const GL_SOUNDS = ['Pad', 'Strings', 'Glass', 'Choir', 'Chip', 'Organ', 'Brass', 'Supersaw', 'Flute', 'Soft', 'Dark', 'Ooh'];
+const GL_SOUNDS = ['Pad', 'Strings', 'Glass', 'Choir', 'Chip', 'Organ', 'Brass', 'Supersaw', 'Flute', 'Soft', 'Dark', 'Ooh', 'Voice'];
 const GL_VOICES = [2, 3, 4, 5, 6, 7, 8]; // keys held at once (bass + upper voices)
 const GL_RND = [0, 2, 3, 4, 5, 6, 8, 12, 16]; // chords for 🎲 Random (0 = varied)
-const GL_SECS = [1.5, 2.5, 3.5, 5];
+const GL_SECS = [0.1, 0.2, 0.4, 0.8, 1.5, 2.5, 3.5, 5]; // short ones for calls and animal sounds
 const GL_GLIDES = [['Short', 0.12], ['Medium', 0.3], ['Long', 0.55], ['Always', 0.95]];
 const GL_SPACES = [['Dry', null], ['Room', { size: 30, mix: 25 }], ['Hall', { size: 75, mix: 40 }]];
+// Voices and animals: whole settings, not just chords. Melody mode, the Voice sound and *n lengths do most of the work.
+const GL_CALLS = [
+  ['🐺 Wolf', { mode: 'melody', chords: 'A3 E4*3 D4 G3*2', sound: 12, vowels: 'u o u u', size: 1, sec: 0.8, glide: 2, artic: 0, space: 2, end: 0, fan: false }],
+  ['🐱 Cat', { mode: 'melody', chords: 'G5 C6*1.5 F5*2', sound: 12, vowels: 'i a u', size: 0, sec: 0.2, glide: 3, artic: 0, space: 1, end: 1, fan: false }],
+  ['🐮 Cow', { mode: 'melody', chords: 'A2*0.5 B2*2 F2*2', sound: 12, vowels: 'm u u', size: 3, sec: 0.4, glide: 2, artic: 0, space: 1, end: 1, fan: false }],
+  ['🐋 Whale', { mode: 'melody', chords: 'C3*2 G3*3 E3*2 A2*3', sound: 12, vowels: 'u o a u', size: 3, sec: 1.5, glide: 2, artic: 0, space: 2, end: 0, fan: false }],
+  ['🦉 Owl', { mode: 'melody', chords: 'D5 A4 A4*2', sound: 12, vowels: 'u', size: 0, sec: 0.4, glide: 0, artic: 2, space: 1, end: 1, fan: false }],
+  ['🐒 Monkey', { mode: 'melody', chords: 'C5 G5 C5 G5 C6 G6*2', sound: 12, vowels: 'u u u a a a', size: 0, sec: 0.2, glide: 1, artic: 1, space: 1, end: 1, fan: false }],
+  ['🐦 Bird', { mode: 'melody', chords: 'E6 B6 G6 C7 E6*0.5 B6*0.5 E7*2', sound: 2, sec: 0.1, glide: 2, artic: 2, space: 1, end: 1, fan: false }],
+  ['😮‍💨 Sigh', { mode: 'melody', chords: 'D5 A4*3', sound: 12, vowels: 'a o', size: 1, sec: 0.4, glide: 3, artic: 0, space: 1, end: 1, fan: false }],
+  ['🎵 Hum', { mode: 'melody', chords: 'C4*2 E4 G4 E4 C4*3', sound: 12, vowels: 'm', size: 1, sec: 0.4, glide: 0, artic: 0, space: 1, end: 0, fan: false }],
+  ['👻 Ghost choir', { mode: 'chords', chords: 'Am F Dm E', sound: 12, vowels: 'u a o u', size: 1, voices: 5, sec: 3.5, glide: 2, artic: 0, space: 2, end: 0, fan: true, fanChord: false, from: '' }],
+];
+const GL_ARTICS = ['Connected', 'Syllables', 'Separate'];
 const GL_COLORS = ['#ffd43b', '#ff5d73', '#ff8fd8', '#7cc4ff', '#7dffb0', '#ffb36b', '#b59cff']; // bass → … ; the top voice is white
 const glColor = (v, n) => (v === n - 1 ? '#ffffff' : GL_COLORS[v % GL_COLORS.length]);
 const GL_IDEAS = [
@@ -32,7 +46,8 @@ const GL_DEF_UP = [59, 63, 66, 71], GL_DEF_BASS = 43;
 
 // Fields added later (from, end, loop in 0.7.0, voices in 0.9.0) are optional, so older glides keep sounding the same.
 function glNewData() {
-  return { name: 'Chord glide', chords: GL_IDEAS[0][1], sound: 0, sec: 3.5, glide: 1, fan: true, fanChord: false, from: '', end: 0, loop: false, space: 2, voices: 5, edits: [] };
+  return { name: 'Chord glide', chords: GL_IDEAS[0][1], sound: 0, sec: 3.5, glide: 1, fan: true, fanChord: false, from: '', end: 0, loop: false, space: 2, voices: 5,
+    mode: 'chords', vowels: 'a', size: 1, artic: 0, edits: [] };
 }
 
 /* ---------- Chords ---------- */
@@ -84,17 +99,25 @@ function glVoiceUpper(ch, prev, up = 4) {
 // Starting point for the voice leading: the classic four voices, or an even spread for other counts.
 function glDefUp(up) { return up === 4 ? GL_DEF_UP : Array.from({ length: up }, (_, i) => Math.round(66 + (i - (up - 1) / 2) * 4)); }
 const glVoiceCount = (D) => (GL_VOICES.includes(D.voices) ? D.voices : 5);
+// A note with octave (C6, G2, F#4); C6 is the note here, not the sixth chord.
+function glParseNote(t) {
+  const nm = (t || '').trim().replace(/♯/g, '#').replace(/♭/g, 'b').match(/^([A-Ha-h])(#|b|is|es)?(-?\d)$/);
+  if (!nm) return null;
+  const pc = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11, H: 11 }[nm[1].toUpperCase()] + (nm[2] === '#' || nm[2] === 'is' ? 1 : nm[2] ? -1 : 0);
+  return clamp((+nm[3] + 1) * 12 + pc, 24, 108);
+}
+// "Am*2" or "E4*1.5": the chord or note lasts that many times the length per chord (default 1).
+function glSplitWeight(t) {
+  const m = t.match(/^(.+?)[*×](\d+(?:[.,]\d+)?)$/);
+  return m ? [m[1], clamp(parseFloat(m[2].replace(',', '.')) || 1, 0.25, 8)] : [t, 1];
+}
 // Where "Fan out" starts: a note with octave (C6, G2) → all voices on that note; or a chord (Am, F#7) → voiced like any chord.
 function glFromNotes(text, chord, N = 5) {
   const t = (text || '').trim().replace(/♯/g, '#').replace(/♭/g, 'b');
   if (!t) return null;
   if (chord) { const c = glParseChord(t); return c ? [glNearest(c.bass, GL_DEF_BASS, 36, 52), ...glVoiceUpper(c, glDefUp(N - 1), N - 1)] : null; }
-  const nm = t.match(/^([A-Ha-h])(#|b|is|es)?(-?\d)$/); // a note with octave (C6 is the note, not the sixth chord)
-  if (nm) {
-    const pc = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11, H: 11 }[nm[1].toUpperCase()] + (nm[2] === '#' || nm[2] === 'is' ? 1 : nm[2] ? -1 : 0);
-    const m = clamp((+nm[3] + 1) * 12 + pc, 24, 108); return Array(N).fill(m);
-  }
-  return null;
+  const m = glParseNote(t);
+  return m == null ? null : Array(N).fill(m);
 }
 function glNearest(pc, near, lo, hi) {
   let best = null;
@@ -103,27 +126,40 @@ function glNearest(pc, near, lo, hi) {
 }
 
 // Everything the renderer and the piano roll need: notes per voice and chord, and the timing.
+// Melody mode: the tokens are single notes (A3 E4*2 C4) played by one voice.
 function glPlan(D) {
-  const toks = glTokens(D.chords), chords = [], bad = [];
-  toks.forEach((t) => { const c = glParseChord(t); if (c) chords.push({ ...c, tok: t }); else bad.push(t); });
-  const N = glVoiceCount(D), notes = Array.from({ length: N }, () => []); // [voice][chord] midi; voice 0 = bass
-  const loop = !!D.loop && chords.length > 0, fan = !loop && !!D.fan;
-  const from = fan ? glFromNotes(D.from, D.fanChord, N) : null, fromBad = fan && !!(D.from || '').trim() && !from;
-  const fromChord = !!D.fanChord && !!from;
+  const melody = D.mode === 'melody', toks = glTokens(D.chords), chords = [], bad = [];
+  toks.forEach((t0) => {
+    const [t, w] = glSplitWeight(t0);
+    if (melody) { const m = glParseNote(t); if (m != null) chords.push({ tok: t0, w, midi: m, label: midiName(m).replace('#', '♯') }); else bad.push(t0); }
+    else { const c = glParseChord(t); if (c) chords.push({ ...c, tok: t0, w }); else bad.push(t0); }
+  });
+  const N = melody ? 1 : glVoiceCount(D), notes = Array.from({ length: N }, () => []); // [voice][chord] midi; voice 0 = bass
+  const loop = !!D.loop && chords.length > 0, fan = !loop && !!D.fan, fanChord = !melody && !!D.fanChord;
+  const from = fan ? glFromNotes(D.from, fanChord, N) : null, fromBad = fan && !!(D.from || '').trim() && !from;
+  const fromChord = fanChord && !!from;
   let prevUp = fromChord ? from.slice(1) : glDefUp(N - 1), prevBass = fromChord ? from[0] : GL_DEF_BASS;
   chords.forEach((c, k) => {
-    let bass = glNearest(c.bass, prevBass, 36, 52), up = glVoiceUpper(c, prevUp, N - 1);
-    const all = [bass, ...up];
+    const all = melody ? [c.midi] : [glNearest(c.bass, prevBass, 36, 52), ...glVoiceUpper(c, prevUp, N - 1)];
     for (const e of D.edits || []) if (e.k === k && e.tok === c.tok && e.v < N) all[e.v] = e.m;
     all.forEach((m, v) => notes[v].push(m));
     prevBass = all[0]; prevUp = all.slice(1);
   });
-  const sec = D.sec, intro = chords.length && fan ? Math.max(2, sec) : 0;
+  const sec = D.sec, intro = chords.length && fan ? Math.max(2, sec) : 0, gf = Math.min(0.95, GL_GLIDES[D.glide][1]);
+  const starts = [], lens = [], gls = [];
+  let t = intro;
+  for (const c of chords) { starts.push(t); lens.push(c.w * sec); gls.push(gf * c.w * sec); t += c.w * sec; }
   const auto = chords.length ? Math.max(...notes.map((n) => n[0])) + 12 : 72; // default: one octave above the top voice
   const startNotes = from || Array(N).fill(auto);
-  const rel = loop ? 0 : GL_ENDS[D.end || 0][1], cycle = chords.length * sec;
+  const rel = loop ? 0 : GL_ENDS[D.end || 0][1], cycle = t - intro, units = chords.reduce((a, c) => a + c.w, 0);
   const total = intro + cycle + rel;
-  return { chords, bad, notes, sec, intro, startNotes, fromBad, loop, rel, cycle, total, gl: Math.min(0.95, GL_GLIDES[D.glide][1]) * sec };
+  return { chords, bad, notes, sec, intro, startNotes, fromBad, loop, rel, cycle, total, units, starts, lens, gls, melody, gl: gf * sec };
+}
+// Index of the chord that sounds at time t (0 during the fan-out).
+function glChordAt(P, t) {
+  let k = 0;
+  while (k < P.starts.length - 1 && t >= P.starts[k + 1]) k++;
+  return k;
 }
 // Pitch path of one voice as segments { t0, t1, m0, m1 }; glides end exactly when the next chord starts.
 function glPath(P, v) {
@@ -131,16 +167,60 @@ function glPath(P, v) {
   if (!N) return segs;
   if (P.intro) segs.push({ t0: 0, t1: P.intro, m0: P.startNotes[v], m1: n[0], fan: true });
   for (let k = 0; k < N; k++) {
-    const t = P.intro + k * P.sec, last = k === N - 1;
-    const end = last && !P.loop ? P.total : t + P.sec;
+    const t = P.starts[k], last = k === N - 1, gl = P.gls[k];
+    const end = last && !P.loop ? P.total : t + P.lens[k];
     const next = last ? (P.loop ? n[0] : null) : n[k + 1]; // in a loop the last chord glides back into the first
     if (next != null && next !== n[k]) {
-      segs.push({ t0: t, t1: end - P.gl, m0: n[k], m1: n[k] });
-      segs.push({ t0: end - P.gl, t1: end, m0: n[k], m1: next });
+      segs.push({ t0: t, t1: end - gl, m0: n[k], m1: n[k] });
+      segs.push({ t0: end - gl, t1: end, m0: n[k], m1: next });
     } else segs.push({ t0: t, t1: end, m0: n[k], m1: n[k] });
   }
   return segs;
 }
+// Where the vowel is at time t: chord index plus how far the glide to the next chord has come (0..1).
+function glMorphAt(P, t) {
+  const N = P.chords.length;
+  if (!N || t < P.intro) return [0, 0, 0];
+  const k = glChordAt(P, t), hasNext = k < N - 1 || P.loop, gs = P.starts[k] + P.lens[k] - P.gls[k];
+  const u = hasNext && t > gs ? glEase((t - gs) / Math.max(1e-6, P.gls[k]), false) : 0;
+  return [k, k < N - 1 ? k + 1 : 0, u];
+}
+// Volume of a note at time t: Connected (always 1), Syllables (dips between notes) or Separate (gaps).
+function glAmpAt(P, t, artic) {
+  if (!artic || !P.chords.length || t < P.intro) return 1;
+  const k = glChordAt(P, t), u = t - P.starts[k], L = P.lens[k], open = k === P.chords.length - 1 && !P.loop; // the last note fades with the end setting
+  if (artic === 1) {
+    const a = Math.min(0.05, L * 0.2), r = Math.min(0.15, L * 0.3);
+    const env = Math.min(1, u / a) * (open || u < L - r ? 1 : Math.max(0, (L - u) / r));
+    return 0.1 + 0.9 * env;
+  }
+  const a = Math.min(0.02, L * 0.1);
+  return Math.min(1, u / a) * (open ? 1 : clamp((0.85 * L - u) / (0.15 * L), 0, 1));
+}
+
+/* ---------- Voice: vowels ---------- */
+// Formants [F1, F2, F3 in Hz, level of F2, level of F3] of sung vowels; m and n hum.
+const GL_VOWELS = {
+  a: [730, 1150, 2700, 0.55, 0.25], e: [450, 1900, 2600, 0.45, 0.3], i: [300, 2250, 3000, 0.3, 0.25], o: [470, 850, 2500, 0.6, 0.15],
+  u: [330, 750, 2400, 0.4, 0.1], 'ä': [600, 1700, 2550, 0.5, 0.25], 'ö': [420, 1450, 2300, 0.45, 0.2], 'ü': [300, 1700, 2200, 0.35, 0.2],
+  m: [260, 1000, 2300, 0.08, 0.03], n: [280, 1400, 2500, 0.06, 0.04],
+};
+const GL_SIZES = [['Small', 1.3], ['Medium', 1], ['Big', 0.82], ['Giant', 0.68]]; // formants scaled: cat … whale
+// "mi-a-u" or "i a u" → ['m', 'i', 'a', 'u']; letters that are no vowel are skipped.
+function glParseVowels(text) {
+  const t = (text || '').toLowerCase().replace(/ae/g, 'ä').replace(/oe/g, 'ö').replace(/ue/g, 'ü').replace(/y/g, 'ü');
+  const out = [...t].filter((ch) => GL_VOWELS[ch]);
+  return out.length ? out : ['a'];
+}
+// Formants at time t: the vowel of the current note, morphing into the next one while the pitch glides.
+function glVowelFn(P, D) {
+  const V = glParseVowels(D.vowels), sz = (GL_SIZES[D.size] || GL_SIZES[1])[1];
+  return (t) => {
+    const [k, k2, u] = glMorphAt(P, t), a = GL_VOWELS[V[k % V.length]], b = GL_VOWELS[V[k2 % V.length]];
+    return a.map((x, i) => (x + (b[i] - x) * u) * (i < 3 ? sz : 1));
+  };
+}
+
 function glEase(u, fan) { u = clamp(u, 0, 1); return fan ? u * u * u * (u * (u * 6 - 15) + 10) : u * u * (3 - 2 * u); }
 function glMidiAt(segs, t) {
   for (const s of segs) if (t < s.t1 || s === segs[segs.length - 1]) return s.m0 + (s.m1 - s.m0) * glEase((t - s.t0) / Math.max(1e-6, s.t1 - s.t0), s.fan);
@@ -163,11 +243,13 @@ class GlFilt {
 }
 const sinT = (p) => Math.sin(TAU * p);
 // Renders one voice into L/R. midiFn(i) gives the (fractional) note at sample i; att/rel are fade in/out in seconds.
-// Sounds: 0 Pad, 1 Strings, 2 Glass, 3 Choir, 4 Chip, 5 Organ, 6 Brass, 7 Supersaw, 8 Flute, 9 Soft, 10 Dark, 11 Ooh
+// Sounds: 0 Pad, 1 Strings, 2 Glass, 3 Choir, 4 Chip, 5 Organ, 6 Brass, 7 Supersaw, 8 Flute, 9 Soft, 10 Dark, 11 Ooh, 12 Voice (vowels)
+const GL_VOICE = 12;
 const GL_DETUNE = { 0: [-9, 0, 9], 1: [-5, 5], 3: [-6, 6], 6: [-7, 7], 7: [-24, -12, 0, 12, 24], 9: [-4, 4], 10: [-8, 8], 11: [-6, 6] }; // cents
-const GL_VIB = { 1: 0.11, 3: 0.11, 6: 0.07, 8: 0.13, 11: 0.11 }; // vibrato depth in semitones
-const glAttack = (sound) => (sound === 4 ? 0.01 : sound === 5 ? 0.02 : sound === 8 ? 0.2 : 0.35);
-function glVoice(sound, midiFn, n, L, R, gain, pan, bass, seed, att = glAttack(sound), rel = 1.5) {
+const GL_VIB = { 1: 0.11, 3: 0.11, 6: 0.07, 8: 0.13, 11: 0.11, 12: 0.16 }; // vibrato depth in semitones
+const glAttack = (sound) => (sound === 4 ? 0.01 : sound === 5 ? 0.02 : sound === 12 ? 0.06 : sound === 8 ? 0.2 : 0.35);
+// ext (optional): amp(i) → volume of the note at sample i; vowel(i) → formants for the Voice sound.
+function glVoice(sound, midiFn, n, L, R, gain, pan, bass, seed, att = glAttack(sound), rel = 1.5, ext = null) {
   const rnd = mulberry32(seed);
   const det = (GL_DETUNE[sound] || [0]).map((c) => Math.pow(2, c / 1200));
   const nd = det.length, ph = det.map(() => rnd()), dts = new Float64Array(nd), vib = GL_VIB[sound] || 0;
@@ -177,12 +259,20 @@ function glVoice(sound, midiFn, n, L, R, gain, pan, bass, seed, att = glAttack(s
   else { f1.set(750, 5); f2.set(1150, 6); f3.set(2700, 7); } // choir formants ("ah")
   const [gl, gr] = panGains(pan);
   att = Math.max(1, Math.round(att * SR)); rel = Math.max(1, Math.round(Math.max(0.005, rel) * SR));
-  let p2 = rnd(), p3 = rnd(), ps = 0, f = 220, shimmer = 1;
+  let p2 = rnd(), p3 = rnd(), ps = 0, f = 220, shimmer = 1, amp = 1, ampS = ext && ext.amp ? ext.amp(0) : 1;
+  let tilt = 0, tiltC = 0.1, fa2 = 0.55, fa3 = 0.25; // Voice: glottal tilt and formant levels
   for (let i = 0; i < n; i++) {
     if ((i & 31) === 0) { // pitch, filters and modulation once per 32 samples
       const t = i / SR;
       let m = midiFn(i);
       if (vib) m += Math.sin(TAU * 5.2 * t + seed) * vib * Math.min(1, t / 1.5); // vibrato
+      if (sound === GL_VOICE) m += 0.05 * Math.sin(TAU * 1.3 * t + seed) + 0.03 * Math.sin(TAU * 2.9 * t + 2 * seed); // a living voice never holds still
+      if (ext && ext.amp) amp = ext.amp(i);
+      if (sound === GL_VOICE) {
+        const v = ext && ext.vowel ? ext.vowel(i) : GL_VOWELS.a, F1 = Math.max(v[0], mtof(m) * 1.08); // high notes: F1 follows the pitch, as singers do
+        f1.set(F1, clamp(F1 / 90, 2, 12)); f2.set(v[1], clamp(v[1] / 110, 3, 16)); f3.set(v[2], clamp(v[2] / 150, 4, 18));
+        fa2 = v[3]; fa3 = v[4];
+      }
       f = mtof(m);
       for (let j = 0; j < nd; j++) dts[j] = f * det[j] / SR;
       if (sound === 0) f1.set(clamp(f * 3, 500, 1800), 0.8);
@@ -191,6 +281,7 @@ function glVoice(sound, midiFn, n, L, R, gain, pan, bass, seed, att = glAttack(s
       else if (sound === 7) f1.set(clamp(f * 8, 1500, 9000), 0.6);
       else if (sound === 8) f2.set(clamp(f * 2, 200, 9000), 3); // breath noise around the tone
       else if (sound === 10) f1.set(clamp(f * 1.6 * (1 + 0.3 * Math.sin(TAU * 0.15 * t + seed)), 150, 1200), 2.2);
+      if (sound === GL_VOICE) tiltC = 1 - Math.exp(-TAU * clamp(f * 4, 500, 4000) / SR);
       shimmer = sound === 5 ? 0.9 + 0.1 * Math.sin(TAU * 6.4 * t + seed) : 0.85 + 0.15 * Math.sin(TAU * 3.7 * t + seed);
     }
     let x = 0;
@@ -212,10 +303,16 @@ function glVoice(sound, midiFn, n, L, R, gain, pan, bass, seed, att = glAttack(s
     else if (sound === 6) x = Math.tanh(f1.run(x) * 1.8) * 0.7;
     else if (sound === 8) { f2.run(rnd() * 2 - 1); x = (x + 0.2 * sinT(2 * ph[0]) + f2.bp * 0.5) * 0.75; }
     else if (sound === 9) x *= 0.8;
-    else x *= 0.45; // chip
-    if (bass && sound !== 4) { ps += f * 0.5 / SR; if (ps >= 1) ps -= 1; x += 0.7 * sinT(ps); } // sub octave
+    else if (sound === GL_VOICE) { // vocal folds (softened saw + breath) through three vowel resonances
+      tilt += (x - tilt) * tiltC;
+      const e = tilt + (rnd() * 2 - 1) * 0.12;
+      f1.run(e); f2.run(e); f3.run(e);
+      x = (f1.bp * f1.k + f2.bp * f2.k * fa2 + f3.bp * f3.k * fa3) * 1.6;
+    } else x *= 0.45; // chip
+    if (bass && sound !== 4 && sound !== GL_VOICE) { ps += f * 0.5 / SR; if (ps >= 1) ps -= 1; x += 0.7 * sinT(ps); } // sub octave
     let env = i < att ? i / att : 1;
     if (i > n - rel) env *= (n - i) / rel;
+    if (ext && ext.amp) { ampS += (amp - ampS) * 0.03; env *= ampS; } // smoothed volume per note
     x *= env * gain;
     L[i] += x * gl; R[i] += x * gr;
   }
@@ -255,10 +352,12 @@ function glPan(v, N) {
 async function renderGlide(D) {
   const P = glPlan(D), N = P.notes.length, sp = GL_SPACES[D.space][1], ug = 0.17 * Math.sqrt(4 / Math.max(1, N - 1));
   if (!P.chords.length) return newBuf(1);
+  const vowel = D.sound === GL_VOICE ? glVowelFn(P, D) : null, artic = D.artic || 0;
   const voices = (b, n, midiAt, att, rel) => {
+    const ext = vowel || artic ? { amp: artic ? (i) => glAmpAt(P, midiAt(i), artic) : null, vowel: vowel ? (i) => vowel(midiAt(i)) : null } : null;
     for (let v = 0; v < N; v++) {
       const segs = glPath(P, v);
-      glVoice(D.sound, (i) => glMidiAt(segs, midiAt(i)), n, b.L, b.R, v ? ug : 0.22, glPan(v, N), v === 0, 1000 + v * 77, att, rel);
+      glVoice(D.sound, (i) => glMidiAt(segs, midiAt(i)), n, b.L, b.R, P.melody ? 0.3 : v ? ug : 0.22, glPan(v, N), v === 0 && !P.melody, 1000 + v * 77, att, rel, ext);
     }
   };
   if (P.loop) {
@@ -295,7 +394,7 @@ function glNoteBuf(sound, m) { // short preview while dragging a note
    Editor (full screen, like the Sound Workshop)
    ===================================================================== */
 const gl = { data: null, clipId: null, plan: null, buf: null, key: '', pos: 0, play: null, drag: null, dirty: false, undo: [], redo: [], typing: false };
-const glKey = () => JSON.stringify([gl.data.chords, gl.data.sound, gl.data.sec, gl.data.glide, gl.data.fan, gl.data.fanChord, gl.data.from, gl.data.end, gl.data.loop, gl.data.space, gl.data.voices, gl.data.edits]);
+const glKey = () => JSON.stringify([gl.data.chords, gl.data.sound, gl.data.sec, gl.data.glide, gl.data.fan, gl.data.fanChord, gl.data.from, gl.data.end, gl.data.loop, gl.data.space, gl.data.voices, gl.data.mode, gl.data.vowels, gl.data.size, gl.data.artic, gl.data.edits]);
 
 // part: opened from a Chord glide part of the Loop station { partId, bpm, beats, fit }: timing follows the loop
 function openGlide(data, clipId, part = null) {
@@ -306,6 +405,7 @@ function openGlide(data, clipId, part = null) {
   $('glLoopAdd').hidden = !!part;
   $('glIdeas').innerHTML = GL_IDEAS.map(([n], i) => `<button class="chip" data-i="${i}">${n}</button>`).join('') + '<span class="gl-rnd"><button class="chip" data-i="r">🎲 Random</button><select id="glRndN" title="How many chords 🎲 Random makes">'
     + GL_RND.map((v) => `<option value="${v}"${v === glRndN() ? ' selected' : ''}>${v ? v + ' chords' : 'Any number'}</option>`).join('') + '</select></span>';
+  $('glCalls').innerHTML = GL_CALLS.map(([n], i) => `<button class="chip" data-i="${i}">${n}</button>`).join('');
   $('glide').hidden = false; document.body.classList.add('ws-open'); $('glide').scrollTop = 0;
   navOpenTool('glide');
   glInputs(); glRefresh();
@@ -317,7 +417,7 @@ function closeGlide(force) {
   stopPlayback(); $('glide').hidden = true; document.body.classList.remove('ws-open');
   return true;
 }
-function glInputs() { $('glName').value = gl.data.name; $('glChords').value = gl.data.chords; $('glFrom').value = gl.data.from || ''; }
+function glInputs() { $('glName').value = gl.data.name; $('glChords').value = gl.data.chords; $('glFrom').value = gl.data.from || ''; $('glVowels').value = gl.data.vowels || ''; }
 
 /* ---------- Undo / redo (own history, like the Sound Workshop) ---------- */
 function glPush() {
@@ -337,6 +437,13 @@ function glSegments() {
   const D = gl.data;
   set('glSound', GL_SOUNDS, D.sound);
   set('glVoices', GL_VOICES, GL_VOICES.indexOf(glVoiceCount(D)));
+  set('glMode', ['Chords', 'Melody (single notes)'], D.mode === 'melody' ? 1 : 0);
+  set('glVSize', GL_SIZES.map((z) => z[0]), D.size ?? 1);
+  set('glArtic', GL_ARTICS, D.artic || 0);
+  const mel = D.mode === 'melody';
+  $('glVoicesBox').hidden = mel; $('glVoiceBox').hidden = D.sound !== GL_VOICE;
+  $('glChordsLbl').textContent = mel ? 'Notes' : 'Chords'; $('glSecLbl').textContent = mel ? 'Length per note' : 'Length per chord';
+  $('glChords').placeholder = mel ? 'A3 E4*2 C4' : 'Am F C G';
   set('glSec', GL_SECS.map((s) => s + ' s'), GL_SECS.indexOf(D.sec));
   set('glGlide', GL_GLIDES.map((g) => g[0]), D.glide);
   set('glLoop', ['Off', 'Loop'], D.loop ? 1 : 0);
@@ -348,12 +455,13 @@ function glSegments() {
   $('glPartHint').hidden = !gl.part;
   if (gl.part) $('glPartHint').textContent = `Part of the Loop station: tempo (${gl.part.bpm} BPM) and chord length come from there, and the last chord glides back into the first.`;
   $('glFromRow').hidden = !D.fan;
+  if (mel) $('glFan').children[1].disabled = true; // a single voice starts from a note
   $('glFrom').placeholder = D.fanChord ? 'A chord, e.g. Am or F#7' : 'Auto (an octave above), or e.g. C6';
   $('glLoopHint').hidden = !D.loop || !!gl.part;
 }
 function glRefresh() {
   if (gl.part) { // chords spread over the loop (or a fixed length per chord), always looping
-    const n = Math.max(1, glPlan({ ...gl.data, loop: true }).chords.length), Q = gl.part;
+    const n = Math.max(0.25, glPlan({ ...gl.data, loop: true }).units), Q = gl.part;
     Object.assign(gl.data, { loop: true, fan: false, sec: (Q.fit ? Q.fit : Q.beats / n) * 60 / Q.bpm });
   }
   gl.plan = glPlan(gl.data);
@@ -361,8 +469,8 @@ function glRefresh() {
   if (P.bad.length) warn.push('not understood: ' + P.bad.join(' '));
   if (P.fromBad) warn.push('start "' + gl.data.from.trim() + '" not understood');
   $('glInfo').textContent = P.chords.length
-    ? `${P.chords.length} chord${P.chords.length === 1 ? '' : 's'} · ${(P.loop ? P.cycle : P.total).toFixed(1)} s${P.loop ? ' loop' : ''}` + (warn.length ? ' · ' + warn.join(' · ') : '')
-    : 'Type a few chord names, for example: Am F C G';
+    ? `${P.chords.length} ${P.melody ? 'note' : 'chord'}${P.chords.length === 1 ? '' : 's'} · ${(P.loop ? P.cycle : P.total).toFixed(1)} s${P.loop ? ' loop' : ''}` + (warn.length ? ' · ' + warn.join(' · ') : '')
+    : gl.data.mode === 'melody' ? 'Type a few notes with their octave, for example: A3 E4*2 C4' : 'Type a few chord names, for example: Am F C G';
   $('glInfo').classList.toggle('warn', !!warn.length || !P.chords.length);
   $('glPlay').disabled = $('glUse').disabled = $('glSave').disabled = !P.chords.length;
   glSegments(); glUndoButtons(); glDraw();
@@ -431,14 +539,14 @@ function glDraw() {
   }
   // beat and chord lines
   P.chords.forEach((ch, k) => {
-    const t0 = P.intro + k * P.sec;
-    for (let b = 1; b < 4; b++) { c.fillStyle = '#353d49'; c.fillRect(Math.round(G.x(t0 + b * P.sec / 4)), GL_RULER, 1, G.H); }
+    const t0 = P.starts[k];
+    for (let b = 1; b < 4; b++) { c.fillStyle = '#353d49'; c.fillRect(Math.round(G.x(t0 + b * P.lens[k] / 4)), GL_RULER, 1, G.H); }
     c.fillStyle = '#56616f'; c.fillRect(Math.round(G.x(t0)), GL_RULER, 1, G.H);
   });
   // ruler with chord names
   c.fillStyle = '#1b2026'; c.fillRect(0, 0, G.W, GL_RULER);
   c.font = '600 12px -apple-system, Segoe UI, Roboto, sans-serif'; c.textBaseline = 'middle';
-  P.chords.forEach((ch, k) => { const x = G.x(P.intro + k * P.sec); c.fillStyle = '#56616f'; c.fillRect(Math.round(x), 4, 1, GL_RULER - 4); c.fillStyle = '#e6e9ee'; c.fillText(ch.label, x + 4, GL_RULER / 2 + 1); });
+  P.chords.forEach((ch, k) => { const x = G.x(P.starts[k]); c.fillStyle = '#56616f'; c.fillRect(Math.round(x), 4, 1, GL_RULER - 4); c.fillStyle = '#e6e9ee'; c.fillText(ch.label, x + 4, GL_RULER / 2 + 1); });
   if (P.loop) { c.fillStyle = '#ffd43b'; c.textAlign = 'right'; c.fillText('↻ ' + P.chords[0].label, G.W - 4, GL_RULER / 2 + 1); c.textAlign = 'left'; }
   // keyboard
   for (let m = G.lo; m <= G.hi; m++) {
@@ -471,7 +579,7 @@ function glDraw() {
     c.shadowBlur = 0;
     // dots where a chord starts (drag them to change a note)
     n.forEach((m, k) => {
-      const x = G.x(P.intro + k * P.sec), y = G.y(m), edited = (gl.data.edits || []).some((e) => e.k === k && e.v === v && e.tok === P.chords[k].tok);
+      const x = G.x(P.starts[k]), y = G.y(m), edited = (gl.data.edits || []).some((e) => e.k === k && e.v === v && e.tok === P.chords[k].tok);
       c.beginPath(); c.arc(x, y, 3.6, 0, TAU); c.fillStyle = edited ? '#fff' : col; c.fill();
       if (edited) { c.strokeStyle = col; c.lineWidth = 1.5; c.stroke(); }
     });
@@ -483,7 +591,7 @@ function glOverlay() {
   const c = glSize(cv), G = glGeom(), P = gl.plan, t = glCurPos();
   c.clearRect(0, 0, G.W, G.H);
   $('glTime').textContent = fmtTime(t);
-  const k = Math.floor((t - P.intro) / P.sec);
+  const k = glChordAt(P, t);
   $('glChord').textContent = P.chords.length ? (t < P.intro ? '…' : P.chords[clamp(k, 0, P.chords.length - 1)].label) : '';
   if (!P.chords.length) return;
   const x = G.x(t);
@@ -507,7 +615,7 @@ function glHit(px, py) {
   const G = glGeom(), P = gl.plan;
   let best = null, bd = 1e9;
   P.notes.forEach((n, v) => n.forEach((m, k) => {
-    const x0 = G.x(P.intro + k * P.sec), x1 = Math.max(x0 + 8, G.x(P.intro + (k + 1) * P.sec - P.gl)), y = G.y(m);
+    const x0 = G.x(P.starts[k]), x1 = Math.max(x0 + 8, G.x(P.starts[k] + P.lens[k] - P.gls[k])), y = G.y(m);
     const dx = px < x0 - 8 ? x0 - 8 - px : px > x1 ? px - x1 : 0, dy = Math.abs(py - y);
     if (dx === 0 && dy <= Math.max(7, G.rowH * 0.75) && dy < bd) { bd = dy; best = { k, v, m }; }
   }));
@@ -578,17 +686,30 @@ function glRandom(count = 0) {
       if (render) glChanged(); else { gl.dirty = true; glUndoButtons(); }
     });
   };
-  typed('glName', 'name', false); typed('glChords', 'chords', true); typed('glFrom', 'from', true);
+  typed('glName', 'name', false); typed('glChords', 'chords', true); typed('glFrom', 'from', true); typed('glVowels', 'vowels', true);
   $('glIdeas').addEventListener('change', (e) => { if (e.target.id === 'glRndN') localStorage.setItem('listen-glRndN', e.target.value); });
   $('glIdeas').addEventListener('click', (e) => {
     const b = e.target.closest('button'); if (!b) return;
     glPush();
     gl.data.chords = b.dataset.i === 'r' ? glRandom(glRndN()) : GL_IDEAS[+b.dataset.i][1];
+    if (gl.data.mode === 'melody' && gl.data.sec < 1.5 && !gl.part) gl.data.sec = 3.5; // coming from an animal sound
+    gl.data.mode = 'chords';
+    glInputs(); gl.pos = 0; glChanged(); glStart(0);
+  });
+  $('glCalls').addEventListener('click', (e) => {
+    const b = e.target.closest('button'); if (!b) return;
+    const [name, preset] = GL_CALLS[+b.dataset.i];
+    glPush();
+    const keep = gl.part ? { loop: true } : { loop: false }; // a loop part keeps looping
+    Object.assign(gl.data, { voices: 5, vowels: 'a', size: 1, from: '', fanChord: false }, preset, keep, { edits: [], name: name.replace(/^\S+\s/, '') });
     glInputs(); gl.pos = 0; glChanged(); glStart(0);
   });
   const seg = (id, fn) => $(id).addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; glPush(); fn(+b.dataset.v); glChanged(); });
   seg('glSound', (v) => (gl.data.sound = v));
   seg('glVoices', (v) => (gl.data.voices = GL_VOICES[v]));
+  seg('glMode', (v) => (gl.data.mode = v ? 'melody' : 'chords'));
+  seg('glVSize', (v) => (gl.data.size = v));
+  seg('glArtic', (v) => (gl.data.artic = v));
   seg('glSec', (v) => (gl.data.sec = GL_SECS[v]));
   seg('glGlide', (v) => (gl.data.glide = v));
   seg('glLoop', (v) => (gl.data.loop = v === 1));

@@ -301,8 +301,11 @@
     </div>
     <div class="card">
       <div class="row"><label class="label-main" for="glName">Name</label><input type="text" id="glName"></div>
-      <div class="row"><label class="label-main" for="glChords">Chords</label><input type="text" id="glChords" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Am F C G"></div>
+      <div class="segment mini gl-mode" id="glMode"></div>
+      <div class="row"><label class="label-main" for="glChords" id="glChordsLbl">Chords</label><input type="text" id="glChords" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="Am F C G"></div>
       <div class="chips" id="glIdeas"></div>
+      <div class="muted gl-calls-lbl">Voices and animals</div>
+      <div class="chips gl-calls" id="glCalls"></div>
       <p class="hint" id="glInfo"></p>
     </div>
     <div class="mix gl-mix">
@@ -318,10 +321,16 @@
     </div>
     <div class="card gl-opts">
       <div class="label-main">Sound</div><div class="segment mini gl-sounds" id="glSound"></div>
-      <div class="label-main">Keys at once <span class="muted">(bass + voices above it)</span></div><div class="segment mini" id="glVoices"></div>
+      <div id="glVoiceBox">
+        <div class="row gl-from"><label for="glVowels">Vowels</label><input type="text" id="glVowels" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="e.g. i a u, or mi-a-u"></div>
+        <p class="hint">One vowel per chord or note (a e i o u ä ö ü, m or n to hum); it morphs into the next one while the pitch glides.</p>
+        <div class="label-main">Voice size</div><div class="segment mini" id="glVSize"></div>
+      </div>
+      <div id="glVoicesBox"><div class="label-main">Keys at once <span class="muted">(bass + voices above it)</span></div><div class="segment mini" id="glVoices"></div></div>
+      <div class="label-main">Each note</div><div class="segment mini" id="glArtic"></div>
       <p class="hint gl-part-hint" id="glPartHint" hidden></p>
       <div id="glTimeBox">
-        <div class="label-main">Length per chord</div><div class="segment mini" id="glSec"></div>
+        <div class="label-main" id="glSecLbl">Length per chord</div><div class="segment mini" id="glSec"></div>
       </div>
       <div class="label-main">Glide</div><div class="segment mini" id="glGlide"></div>
       <div id="glTimeBox2"><div class="label-main">Loop</div><div class="segment mini" id="glLoop"></div></div>
@@ -335,7 +344,7 @@
         <div class="label-main">End</div><div class="segment mini" id="glEnd"></div>
       </div>
       <div class="label-main">Space</div><div class="segment mini" id="glSpace"></div>
-      <p class="hint">Chords you can type: C, Cm, C7, Cmaj7, Cm7, Csus2, Csus4, Cadd9, Cdim, Caug, C/E … with # or b (F#7, Bb).</p>
+      <p class="hint">Chords you can type: C, Cm, C7, Cmaj7, Cm7, Csus2, Csus4, Cadd9, Cdim, Caug, C/E … with # or b (F#7, Bb). In <b>Melody</b> mode type notes with their octave instead (A3 E4 C#5). Add <b>*2</b> to make a chord or note twice as long (Am*2, E4*1.5).</p>
     </div>
     <div class="btn-row ws-actions">
       <button id="glSave">Save to My Sounds</button>
