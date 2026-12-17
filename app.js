@@ -5,7 +5,7 @@
    export. Everything runs client-side; no network requests.
    ===================================================================== */
 
-const APP_VERSION = '0.14.0';
+const APP_VERSION = '0.15.0';
 const SR = 48000;
 const $ = (id) => document.getElementById(id);
 
@@ -756,7 +756,7 @@ function realLoad(name) {
         await Promise.all(Object.entries(info.kit).map(async ([m, [, n]]) => { kit[m] = await Promise.all(Array.from({ length: n }, (_, i) => load(`${m}_${i + 1}`))); }));
         set = { kit };
       } else {
-        const notes = await Promise.all(info.notes.map(async (m) => { const x = await load(m); return { m, x: info.sus ? realHold(x) : x }; }));
+        const notes = await Promise.all(info.notes.map(async (m) => { const x = await load(m); return { m, ...(info.sus ? realHold(x) : { x }) }; }));
         set = { sus: info.sus, notes };
       }
       REAL_READY.set(name, set);
@@ -768,9 +768,11 @@ function realLoad(name) {
   return REAL_SETS.get(name);
 }
 // Held instruments: repeat the steady middle of the recording with crossfades, so long notes keep sounding.
+// Returns { x, P, S }: from x.length - P on, x repeats every P samples (readers can wrap to play on endlessly);
+// S is where the steady part begins (Chord Glide changes recordings there).
 function realHold(x) {
   const a = Math.round(x.length * 0.4), b = Math.round(x.length * 0.72), cf = Math.min(Math.round(0.08 * SR), (b - a) >> 2);
-  if (b - a < 4 * cf || cf < 16) return x;
+  if (b - a < 4 * cf || cf < 16) return { x, P: 0, S: 0 };
   const N = REAL_HOLD * SR, out = new Float32Array(N);
   out.set(x.subarray(0, b));
   let w = b;
@@ -779,7 +781,7 @@ function realHold(x) {
     const seg = x.subarray(a + cf, b), m = Math.min(seg.length, N - w);
     out.set(seg.subarray(0, m), w); w += m;
   }
-  return out;
+  return { x: out, P: b - a - cf, S: a };
 }
 // Loads with a status message; null when it fails (offline and not cached yet).
 async function realGet(name, label = (REAL_LIST.find((r) => r[0] === name) || [name, name])[1]) {

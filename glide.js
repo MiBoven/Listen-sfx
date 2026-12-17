@@ -47,7 +47,7 @@ const GL_DEF_UP = [59, 63, 66, 71], GL_DEF_BASS = 43;
 // Fields added later (from, end, loop in 0.7.0, voices in 0.9.0) are optional, so older glides keep sounding the same.
 function glNewData() {
   return { name: 'Chord glide', chords: GL_IDEAS[0][1], sound: 0, sec: 3.5, glide: 1, fan: true, fanChord: false, from: '', end: 0, loop: false, space: 2, voices: 5,
-    mode: 'chords', vowels: 'a', size: 1, artic: 0, edits: [] };
+    mode: 'chords', vowels: 'a', size: 1, artic: 0, real: '', edits: [] };
 }
 
 /* ---------- Chords ---------- */
@@ -349,15 +349,63 @@ function glPan(v, N) {
   const i = v - 1, up = N - 1;
   return (i % 2 ? 1 : -1) * (0.2 + 0.35 * i / (up - 1));
 }
+/* ---------- Recorded instruments ---------- */
+// One gliding voice from recordings (D.real). Held instruments (strings, winds, organs) slide their recording
+// and hand over to the next recorded note when the pitch gets closer to it, with a short crossfade.
+// Plucked and struck ones (piano, guitars, harp) strike again on every chord and bend while they ring.
+function glVoiceReal(set, midiFn, tAt, P, n, L, R, gain, pan, att, rel, ext) {
+  const [gl, gr] = panGains(pan), XF = Math.round((set.sus ? 0.06 : 0.03) * SR);
+  att = Math.max(1, Math.round(att * SR)); rel = Math.max(1, Math.round(Math.max(0.005, rel) * SR));
+  const near = (m) => { let s = set.notes[0]; for (const x of set.notes) if (Math.abs(x.m - m) < Math.abs(s.m - m)) s = x; return s; };
+  const read = (r) => {
+    const x = r.s.x;
+    if (r.pos >= x.length - 2) { if (!r.s.P) return 0; r.pos -= r.s.P * Math.ceil((r.pos - (x.length - 2)) / r.s.P); } // held: play on endlessly
+    const j = r.pos | 0, y = x[j] + (x[j + 1] - x[j]) * (r.pos - j);
+    r.pos += r.rate;
+    return y;
+  };
+  let cur = null, old = null, fade = 0, lastK = null, amp = 1, ampS = ext && ext.amp ? ext.amp(0) : 1;
+  for (let i = 0; i < n; i++) {
+    if ((i & 31) === 0) {
+      const m = midiFn(i);
+      if (set.sus) {
+        const s = near(m);
+        if (!cur) cur = { s, pos: 0 };
+        else if (s !== cur.s && !old && Math.abs(m - s.m) + 0.7 < Math.abs(m - cur.s.m)) { old = cur; cur = { s, pos: s.S }; fade = XF; } // hand over (with a little hysteresis)
+      } else {
+        const t = tAt(i), k = t < P.intro ? -1 : glChordAt(P, t);
+        if (k !== lastK) { lastK = k; if (cur) { old = cur; fade = XF; } cur = { s: near(m), pos: 0 }; } // strike again
+      }
+      cur.rate = Math.pow(2, (m - cur.s.m) / 12);
+      if (old) old.rate = Math.pow(2, (m - old.s.m) / 12);
+      if (ext && ext.amp) amp = ext.amp(i);
+    }
+    let y = read(cur);
+    if (old) {
+      const w = fade / XF, yo = read(old);
+      y = set.sus ? y * Math.sin((1 - w) * Math.PI / 2) + yo * Math.sin(w * Math.PI / 2) : y + yo * w; // a new strike comes in at once
+      if (--fade <= 0) old = null;
+    }
+    let env = i < att ? i / att : 1;
+    if (i > n - rel) env *= (n - i) / rel;
+    if (ext && ext.amp) { ampS += (amp - ampS) * 0.03; env *= ampS; }
+    y *= env * gain;
+    L[i] += y * gl; R[i] += y * gr;
+  }
+}
+const glRealName = (D) => (D.real && REAL_INSTS.some((r) => r[0] === D.real) ? D.real : '');
+
 async function renderGlide(D) {
   const P = glPlan(D), N = P.notes.length, sp = GL_SPACES[D.space][1], ug = 0.17 * Math.sqrt(4 / Math.max(1, N - 1));
   if (!P.chords.length) return newBuf(1);
-  const vowel = D.sound === GL_VOICE ? glVowelFn(P, D) : null, artic = D.artic || 0;
+  const real = glRealName(D) ? await realGet(glRealName(D)) : null; // null: plays the synth sound instead
+  const vowel = !real && D.sound === GL_VOICE ? glVowelFn(P, D) : null, artic = D.artic || 0;
   const voices = (b, n, midiAt, att, rel) => {
     const ext = vowel || artic ? { amp: artic ? (i) => glAmpAt(P, midiAt(i), artic) : null, vowel: vowel ? (i) => vowel(midiAt(i)) : null } : null;
     for (let v = 0; v < N; v++) {
-      const segs = glPath(P, v);
-      glVoice(D.sound, (i) => glMidiAt(segs, midiAt(i)), n, b.L, b.R, P.melody ? 0.3 : v ? ug : 0.22, glPan(v, N), v === 0 && !P.melody, 1000 + v * 77, att, rel, ext);
+      const segs = glPath(P, v), g = P.melody ? 0.3 : v ? ug : 0.22, midi = (i) => glMidiAt(segs, midiAt(i));
+      if (real) glVoiceReal(real, midi, midiAt, P, n, b.L, b.R, g * 1.3, glPan(v, N), real.sus ? Math.min(att, 0.05) : 0.003, rel, ext);
+      else glVoice(D.sound, midi, n, b.L, b.R, g, glPan(v, N), v === 0 && !P.melody, 1000 + v * 77, att, rel, ext);
     }
   };
   if (P.loop) {
@@ -384,9 +432,10 @@ async function renderGlide(D) {
   }
   return normalizeBuf(fadeEdges(b, 0.005, end === 2 ? 0.01 : end === 1 ? 0.3 : 0.05), 0.89);
 }
-function glNoteBuf(sound, m) { // short preview while dragging a note
-  const n = Math.round(0.6 * SR), b = newBuf(n);
-  glVoice(sound, () => m, n, b.L, b.R, 0.5, 0, false, 5, 0.01, 0.25);
+function glNoteBuf(D, m) { // short preview while dragging a note
+  const n = Math.round(0.6 * SR), b = newBuf(n), set = REAL_READY.get(glRealName(D));
+  if (set) realNote(set, mtof(m), n - Math.round(0.25 * SR), Math.round(0.25 * SR), 0, b.L, b.R, 1, 1, 0.6);
+  else glVoice(D.sound, () => m, n, b.L, b.R, 0.5, 0, false, 5, 0.01, 0.25);
   return fadeEdges(b, 0.005, 0.25);
 }
 
@@ -394,7 +443,7 @@ function glNoteBuf(sound, m) { // short preview while dragging a note
    Editor (full screen, like the Sound Workshop)
    ===================================================================== */
 const gl = { data: null, clipId: null, plan: null, buf: null, key: '', pos: 0, play: null, drag: null, dirty: false, undo: [], redo: [], typing: false };
-const glKey = () => JSON.stringify([gl.data.chords, gl.data.sound, gl.data.sec, gl.data.glide, gl.data.fan, gl.data.fanChord, gl.data.from, gl.data.end, gl.data.loop, gl.data.space, gl.data.voices, gl.data.mode, gl.data.vowels, gl.data.size, gl.data.artic, gl.data.edits]);
+const glKey = () => JSON.stringify([gl.data.chords, gl.data.sound, gl.data.sec, gl.data.glide, gl.data.fan, gl.data.fanChord, gl.data.from, gl.data.end, gl.data.loop, gl.data.space, gl.data.voices, gl.data.mode, gl.data.vowels, gl.data.size, gl.data.artic, gl.data.real, gl.data.edits]);
 
 // part: opened from a Chord glide part of the Loop station { partId, bpm, beats, fit }: timing follows the loop
 function openGlide(data, clipId, part = null) {
@@ -435,13 +484,15 @@ function glUndo(redo) {
 function glSegments() {
   const set = (id, labels, cur) => { $(id).innerHTML = labels.map((l, i) => `<button data-v="${i}" class="${i === cur ? 'active' : ''}">${l}</button>`).join(''); };
   const D = gl.data;
-  set('glSound', GL_SOUNDS, D.sound);
+  const real = glRealName(D);
+  set('glSound', GL_SOUNDS, real ? -1 : D.sound); // a recorded instrument replaces the synth sound
+  $('glReal').value = real;
   set('glVoices', GL_VOICES, GL_VOICES.indexOf(glVoiceCount(D)));
   set('glMode', ['Chords', 'Melody (single notes)'], D.mode === 'melody' ? 1 : 0);
   set('glVSize', GL_SIZES.map((z) => z[0]), D.size ?? 1);
   set('glArtic', GL_ARTICS, D.artic || 0);
   const mel = D.mode === 'melody';
-  $('glVoicesBox').hidden = mel; $('glVoiceBox').hidden = D.sound !== GL_VOICE;
+  $('glVoicesBox').hidden = mel; $('glVoiceBox').hidden = D.sound !== GL_VOICE || !!real;
   $('glChordsLbl').textContent = mel ? 'Notes' : 'Chords'; $('glSecLbl').textContent = mel ? 'Length per note' : 'Length per chord';
   $('glChords').placeholder = mel ? 'A3 E4*2 C4' : 'Am F C G';
   set('glSec', GL_SECS.map((s) => s + ' s'), GL_SECS.indexOf(D.sec));
@@ -641,7 +692,7 @@ function glPointer() {
     if (!gl.drag.pushed) { glPush(); gl.drag.pushed = true; }
     gl.data.edits = gl.data.edits.filter((e2) => !(e2.k === k && e2.v === v));
     gl.data.edits.push({ k, v, m, tok });
-    glChanged(); playBuf(glNoteBuf(gl.data.sound, m));
+    glChanged(); playBuf(glNoteBuf(gl.data, m));
   });
   const up = () => { gl.drag = null; };
   cv.addEventListener('pointerup', up); cv.addEventListener('pointercancel', up);
@@ -701,11 +752,16 @@ function glRandom(count = 0) {
     const [name, preset] = GL_CALLS[+b.dataset.i];
     glPush();
     const keep = gl.part ? { loop: true } : { loop: false }; // a loop part keeps looping
-    Object.assign(gl.data, { voices: 5, vowels: 'a', size: 1, from: '', fanChord: false }, preset, keep, { edits: [], name: name.replace(/^\S+\s/, '') });
+    Object.assign(gl.data, { voices: 5, vowels: 'a', size: 1, from: '', fanChord: false, real: '' }, preset, keep, { edits: [], name: name.replace(/^\S+\s/, '') });
     glInputs(); gl.pos = 0; glChanged(); glStart(0);
   });
   const seg = (id, fn) => $(id).addEventListener('click', (e) => { const b = e.target.closest('button'); if (!b) return; glPush(); fn(+b.dataset.v); glChanged(); });
-  seg('glSound', (v) => (gl.data.sound = v));
+  seg('glSound', (v) => { gl.data.sound = v; gl.data.real = ''; });
+  $('glReal').innerHTML = '<option value="">—</option>' + REAL_INSTS.map(([k, n]) => `<option value="${k}">🎙 ${n}</option>`).join('');
+  $('glReal').addEventListener('change', () => {
+    glPush(); gl.data.real = $('glReal').value; glChanged();
+    if (gl.data.real) realGet(gl.data.real); // load now, so playing starts right away
+  });
   seg('glVoices', (v) => (gl.data.voices = GL_VOICES[v]));
   seg('glMode', (v) => (gl.data.mode = v ? 'melody' : 'chords'));
   seg('glVSize', (v) => (gl.data.size = v));

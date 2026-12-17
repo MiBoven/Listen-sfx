@@ -61,6 +61,7 @@ Listen is a browser app for making cinematic sound effects fast, without digging
 - Shown as a **piano roll**: keyboard on the left, chord names on top, one glowing line per voice, a yellow playhead and lit keys for the notes that sound. **Drag a dot** up or down to move that note; tap elsewhere to move the playhead.
 - The choices are all buttons:
   - **Sound**: Pad, Strings, Glass, Choir, Chip, Organ, Brass, Supersaw, Flute, Soft, Dark, Ooh, **Voice**
+  - **Recorded**: one of the 20 recorded instruments instead of a synth sound. Held ones (strings, winds, brass, organs) glide like the synth sounds and hand over to the next recorded note while they slide; piano, guitars, harp and xylophone strike again on every chord and bend while they ring.
   - **Voice** sings vowels: type one per chord or note (`i a u`, `mi-a-u`; a e i o u ä ö ü, m/n to hum) and it morphs from vowel to vowel while the pitch glides. **Voice size** (Small, Medium, Big, Giant) moves the vowel resonances, from a cat to a whale.
   - **Keys at once**: 2–8 notes held together (the bass plus 1–7 voices above it)
   - **Each note**: *Connected*, *Syllables* (the volume dips between notes, like "hu-hu") or *Separate* (short gaps)

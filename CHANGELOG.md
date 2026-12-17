@@ -1,5 +1,11 @@
 # Changelog
 
+### 0.15.0 — 2026-12-17 — Recorded instruments in Chord Glide
+- Chord Glide can play the 20 recorded instruments ("Recorded" below the sounds), also in Melody mode and as Loop station parts
+- Held instruments glide and hand over to the nearest recorded note with a short crossfade; their recordings now loop endlessly, so long chords keep sounding
+- Piano, guitars, harp and xylophone strike again on every chord and bend while they ring
+- Dragging a note previews it with the recorded instrument
+
 ### 0.14.0 — 2026-12-17 — Acoustic drums in the Sound Workshop
 - The recorded drum kit is now also an instrument of the Notes source: 🎙 Acoustic drums
 - Drum pads instead of keys: pick kick, snare, hi-hats, cymbals and toms; in Arpeggio they play as a pattern in the order you tap them
